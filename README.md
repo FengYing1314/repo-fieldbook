@@ -1,12 +1,66 @@
+<div align="center">
+
 # RepoFieldbook
 
-给 Codex 用的项目记忆插件。把排查过的问题、当时的取舍和项目里的操作步骤记在 `.repo-fieldbook/` 下。换个会话，Codex 也能找到原来的记录，再对照现在的代码和测试。
+**把排查经验、技术决策和验证方法留在项目里，供下一次 Codex 会话查证。**
 
-[English](README_EN.md) · [安装](#安装) · [更新日志](CHANGELOG.md) · [维护指南（英文）](docs/maintaining.md) · [MIT 许可证](LICENSE)
+[![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
+
+<a href="https://count.getloli.com/"><img src="https://count.getloli.com/@fengying1314-repo-fieldbook?theme=capoo-2&amp;padding=6" width="136" alt="中英文 README 共用的第三方访问计数"></a>
+
+[English](README_EN.md) · [安装](#安装) · [使用](#使用) · [维护指南](docs/maintaining.md) · [更新日志](CHANGELOG.md)
+
+</div>
+
+<a href="docs/retry-map-zh.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/retry-map-zh-mobile.png">
+    <img src="docs/retry-map-zh.png" width="100%" alt="项目笔记关系示例。重试回归流程关联按请求 ID 去重的决策，决策依据是响应丢失的排查记录和同一请求只生效一次的约束。">
+  </picture>
+</a>
+
+在这个[示例](.src/references/knowledge.md)里，导入已经成功，客户端却没收到响应。Codex 可以从回归流程查到当时的去重决策，再核对两件事。重试有没有沿用原来的请求 ID？同一个 ID 重试后，数据库里是否仍然只有一条记录？
+
+<details>
+<summary>查看笔记原文中的链接和插件生成的关系图</summary>
+
+在 `decisions/request-id.md` 里写明这项决策的依据。
+
+```markdown
+- based-on [[/knowledge/worker-retry-duplicate/content]]
+- based-on [[/maxims/one-write]]
+```
+
+回归流程 `pipelines/run-when-testing-retries.md` 里用 `related [[/decisions/request-id]]` 引用这项决策。
+
+上图用短标题方便阅读。插件根据笔记中的 `[[链接]]` 生成 Mermaid 图，节点显示文件路径。下面是这四篇示例笔记的实际输出。
+
+```mermaid
+graph LR
+  subgraph "Maxims"
+    n1["maxims/one-write.md"]
+  end
+  subgraph "Decisions"
+    n2["decisions/request-id.md"]
+  end
+  subgraph "Knowledge"
+    n3["knowledge/worker-retry-duplicate/content.md"]
+  end
+  subgraph "Pipelines"
+    n4["pipelines/run-when-testing-retries.md"]
+  end
+  n2 -->|based-on| n3
+  n2 -->|based-on| n1
+  n4 -->|related| n2
+```
+
+项目里的图保存在 `.repo-fieldbook/.state/repo-fieldbook-user-data-graph.md`。也可以对照 Pensieve 的[原始全图](docs/graph-overview.png)和[局部放大图](docs/graph-detail.png)，这两张截图使用的是另一个项目的数据。
+
+</details>
 
 ## 解决什么问题
 
-RepoFieldbook 读取项目里已经保存的笔记，不会自动导入以前的聊天记录。
+项目记忆是 `.repo-fieldbook/` 下的 Markdown 笔记。插件不会自动导入旧聊天记录。
 
 | 开发时遇到的问题 | RepoFieldbook 怎么帮忙 |
 | --- | --- |
@@ -22,6 +76,23 @@ RepoFieldbook 读取项目里已经保存的笔记，不会自动导入以前的
 - **按项目存放**，直接用 Markdown 编辑，用 Git 查看改动。可以只在本机保留，也可以把选中的笔记提交给团队。
 - **按需记录**，随时可以让 Codex 记一条。项目开启自动记录后，完成修改并验证通过，才会考虑写入新草稿。
 - **整理与检查**，支持检查笔记间的失效引用、查看笔记关系图和整理草稿。提交、重构和代码审查可以各自使用项目已有的[工作流程](.src/tools/sync-instructions.md)。
+
+<details>
+<summary>Codex 什么时候会回头查笔记？</summary>
+
+```mermaid
+flowchart LR
+  q[开始排查] -->|询问当前行为| code[读源码]
+  q -->|需要历史背景| notes[查项目笔记和草稿]
+  code -->|发现矛盾| notes
+  code -->|足以解释| answer[回答问题]
+  notes --> verify[对照当前代码和测试]
+  verify --> answer
+```
+
+查不到相关记录时，Codex 仍可继续查源码，并说明缺少哪些历史依据。查询不会创建笔记。
+
+</details>
 
 <a name="install-in-codex"></a>
 

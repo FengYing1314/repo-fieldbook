@@ -62,3 +62,14 @@ Start a fresh conversation. Verify discovery of the Skill and three Hooks, revie
 Record user-visible changes under `Unreleased` in the [changelog](../CHANGELOG.md). Review the staged diff and use a lowercase Conventional Commit type. Keep unrelated changes out of the commit.
 
 For a requested publication, check the destination and tracking branch. The maintained repository is [FengYing1314/repo-fieldbook](https://github.com/FengYing1314/repo-fieldbook) and its default branch is `main`. Verify the remote commit and its CI results after pushing. Language-branch synchronization has a [separate workflow](../.codex/skills/repo-fieldbook-sync-to-main/SKILL.md).
+
+## README diagrams
+
+The bilingual [retry example](retry-map.svg) illustrates the explicit links in four fictional notes. Keep the arrows consistent with the Mermaid output in both READMEs. To update the PNGs, edit the SVG, then render it from the repository root with librsvg, Noto Sans CJK SC, Liberation Sans and DejaVu Sans Mono.
+
+```bash
+for lang in zh en; do
+  rsvg-convert -l "$lang" -w 1890 docs/retry-map.svg -o "docs/retry-map-$lang.png"
+  rsvg-convert -l "$lang" -i mobile -w 1050 docs/retry-map.svg -o "docs/retry-map-$lang-mobile.png"
+done
+```

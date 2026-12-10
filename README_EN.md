@@ -1,12 +1,66 @@
+<div align="center">
+
 # RepoFieldbook
 
-A project memory plugin for Codex. Keep debugging notes, design decisions and recurring procedures in `.repo-fieldbook/`. In a new conversation, Codex can find the original notes and check them against today's code and tests.
+**Give the next Codex session your project’s decisions, debugging notes and tests.**
 
-[简体中文](README.md) · [Install](#install-in-codex) · [Changelog](CHANGELOG.md) · [Contributing](docs/maintaining.md) · [MIT license](LICENSE)
+[![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
+
+<a href="https://count.getloli.com/"><img src="https://count.getloli.com/@fengying1314-repo-fieldbook?theme=capoo-2&amp;padding=6" width="136" alt="Third-party view counter shared by both READMEs"></a>
+
+[简体中文](README.md) · [Install](#install-in-codex) · [Usage](#usage) · [Guide](docs/maintaining.md) · [Changelog](CHANGELOG.md)
+
+</div>
+
+<a href="docs/retry-map-en.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/retry-map-en-mobile.png">
+    <img src="docs/retry-map-en.png" width="100%" alt="Example note map. A retry workflow links to the request ID decision, which cites a lost response and the one-write constraint.">
+  </picture>
+</a>
+
+In this [example](.src/references/knowledge.md), an import succeeded but the reply never arrived. Codex can follow the retry workflow to the original decision, then check whether retries reuse the same request ID and leave exactly one row in the database.
+
+<details>
+<summary>See the links in the notes and the generated graph</summary>
+
+The decision in `decisions/request-id.md` links to the failure report and the constraint.
+
+```markdown
+- based-on [[/knowledge/worker-retry-duplicate/content]]
+- based-on [[/maxims/one-write]]
+```
+
+The workflow in `pipelines/run-when-testing-retries.md` points to the decision with `related [[/decisions/request-id]]`.
+
+The illustration uses short titles for readability. The plugin builds a Mermaid graph from explicit `[[links]]` and labels each node with its file path. Here is the output for these four example notes.
+
+```mermaid
+graph LR
+  subgraph "Maxims"
+    n1["maxims/one-write.md"]
+  end
+  subgraph "Decisions"
+    n2["decisions/request-id.md"]
+  end
+  subgraph "Knowledge"
+    n3["knowledge/worker-retry-duplicate/content.md"]
+  end
+  subgraph "Pipelines"
+    n4["pipelines/run-when-testing-retries.md"]
+  end
+  n2 -->|based-on| n3
+  n2 -->|based-on| n1
+  n4 -->|related| n2
+```
+
+The generated graph lives at `.repo-fieldbook/.state/repo-fieldbook-user-data-graph.md`. For a larger example from another project, see Pensieve’s [original overview](docs/graph-overview.png) and [close-up](docs/graph-detail.png).
+
+</details>
 
 ## What problems does it solve?
 
-RepoFieldbook reads notes saved in the project. It doesn’t automatically import past conversations.
+Project memory lives in Markdown files under `.repo-fieldbook/`. The plugin doesn’t automatically import past conversations.
 
 | When this happens | How RepoFieldbook helps |
 | --- | --- |
@@ -22,6 +76,23 @@ RepoFieldbook reads notes saved in the project. It doesn’t automatically impor
 - **Project-local Markdown.** Edit notes directly, review changes in Git and choose which files to share with the team.
 - **Optional capture.** Ask Codex to record a finding, or opt into automatic drafts after a change has been implemented and verified.
 - **Maintenance.** Check references between notes, inspect the graph and review drafts. Connect existing commit, refactoring and review [workflows](.src/tools/sync-instructions.md) to project instructions.
+
+<details>
+<summary>When does Codex consult project history?</summary>
+
+```mermaid
+flowchart LR
+  q[Investigate] -->|Current behavior| code[Read source]
+  q -->|History matters| notes[Find notes and drafts]
+  code -->|Contradiction| notes
+  code -->|Enough evidence| answer[Answer]
+  notes --> verify[Check code and tests]
+  verify --> answer
+```
+
+When no relevant notes turn up, Codex can continue with the source and identify missing historical evidence. Recall creates no notes.
+
+</details>
 
 ## Install in Codex
 
