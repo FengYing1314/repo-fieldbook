@@ -1,94 +1,124 @@
 # RepoFieldbook
 
-Project memory and reusable workflows for Codex.
+给 Codex 用的项目记忆插件。把排查过的问题、当时的取舍和项目里的操作步骤记在 `.repo-fieldbook/` 下。换个会话，Codex 也能找到原来的记录，再对照现在的代码和测试。
 
-[![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?color=ffcb47&labelColor=black&style=flat-square)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
-[![License](https://img.shields.io/badge/license-MIT-white?labelColor=black&style=flat-square)](LICENSE)
+[English](README_EN.md) · [安装](#安装) · [更新日志](CHANGELOG.md) · [维护指南（英文）](docs/maintaining.md) · [MIT 许可证](LICENSE)
 
-RepoFieldbook keeps memory in each project's `.repo-fieldbook/` directory. One Skill checks past decisions, recurring failures and hidden constraints against current evidence. It can reconsider history when a promising explanation fails mid-task. Ordinary code questions go directly to source.
+## 解决什么问题
 
-## Use RepoFieldbook
+RepoFieldbook 读取项目里已经保存的笔记，不会自动导入以前的聊天记录。
 
-- Ask about a prior decision, fix, or project workflow in natural language. Use `$repo-fieldbook` for explicit recall or maintenance.
-- Ask for `$repo-fieldbook init` to create an empty project store, or `$repo-fieldbook doctor` to check an existing project and write its derived report.
-- Use the [maintenance workflows](.src/references/tool-boundaries.md) for initialization, diagnosis, refinement, capture, and synchronizing `AGENTS.md`.
+| 开发时遇到的问题 | RepoFieldbook 怎么帮忙 |
+| --- | --- |
+| 换个会话，又要解释一遍为什么导入任务只能串行执行 | 找到当时的设计决定、放弃并发的原因，再核对现在的限制是否还在。 |
+| 测试全绿，后来才发现新增用例根本没跑 | 找回上次排查漏测的方法，核对新增脚本是否参与编译、用例是否出现在本轮测试清单里。 |
+| 文档写着旧的处理方式，代码已经改了 | 把历史记录和当前实现放在一起核对，指出哪些结论已经不适用，哪些还缺证据。 |
+| 每次提交前都要提醒 Codex 跑项目特有的检查 | 把检查步骤写成项目流程，按需接入 `AGENTS.md`，下次提交时按同一份流程核对。 |
 
-| Directory | What it stores |
-|---|---|
-| `knowledge/` | Source-backed facts, entry points, and call chains |
-| `decisions/` | Choices and their rationale |
-| `maxims/` | Engineering constraints and their scope |
-| `pipelines/` | Repeatable task procedures |
-| `short-term/` | Drafts awaiting review in the same four categories |
+## 插件特性
 
-Project-owned Markdown and links are the memory. The generated graph and `state.md` can help locate a note. When a note informs an answer, cite it with current evidence. See the [recall workflow](.src/references/recall-workflow.md).
+- **按需查找**，普通代码问题直接读源码。排查中发现现象和预期不符，也可以再回头查项目记录。
+- **保留依据**，用到历史经验时引用笔记原文和当前证据。只读查询不会改动笔记或索引。
+- **按项目存放**，直接用 Markdown 编辑，用 Git 查看改动。可以只在本机保留，也可以把选中的笔记提交给团队。
+- **按需记录**，随时可以让 Codex 记一条。项目开启自动记录后，完成修改并验证通过，才会考虑写入新草稿。
+- **整理与检查**，支持检查笔记间的失效引用、查看笔记关系图和整理草稿。提交、重构和代码审查可以各自使用项目已有的[工作流程](.src/tools/sync-instructions.md)。
 
-## Install in Codex
+<a name="install-in-codex"></a>
 
-The installation and maintenance commands use Git, Bash, and Python 3.8+. Recall itself uses Codex's file tools.
+## 安装
+
+需要支持 `codex plugin` 的 Codex CLI、Git、Bash 和 Python 3.8 或更高版本。下面使用 [Codex 个人插件市场](https://developers.openai.com/plugins/build/plugins)。
 
 ```bash
-git clone -b main https://github.com/FengYing1314/repo-fieldbook.git "$HOME/plugins/repo-fieldbook"
+git clone --branch main https://github.com/FengYing1314/repo-fieldbook.git "$HOME/plugins/repo-fieldbook"
 ```
 
-Register the checkout in your local marketplace. For a marketplace rooted at your home directory, the entry in `~/.agents/plugins/marketplace.json` can look like this. Add the entry to the existing list.
+**第一次配置个人插件市场**，复制仓库里的[示例配置](docs/marketplace.example.json)。
 
-```json
-{
-  "name": "personal",
-  "interface": {"displayName": "Personal"},
-  "plugins": [
-    {
-      "name": "repo-fieldbook",
-      "source": {"source": "local", "path": "./plugins/repo-fieldbook"},
-      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
-      "category": "Productivity"
-    }
-  ]
-}
+```bash
+mkdir -p "$HOME/.agents/plugins"
+cp -n "$HOME/plugins/repo-fieldbook/docs/marketplace.example.json" "$HOME/.agents/plugins/marketplace.json"
 ```
+
+**已有 `~/.agents/plugins/marketplace.json`**，只把示例中名为 `repo-fieldbook` 的对象加入原有的 `plugins` 数组。已有同名条目时核对路径即可。`source.path` 相对个人目录解析，换了克隆位置也要对应修改。
+
+安装并查看结果。如果配置最外层的 `name` 不是 `personal`，请把下方所有命令中的 `personal` 换成实际名称。
 
 ```bash
 codex plugin add repo-fieldbook@personal
-codex plugin list
+codex plugin list --marketplace personal
 ```
 
-Start a new Codex conversation and verify that `$repo-fieldbook` is available. Review the optional Hook definitions in **Settings → Hooks** or `/hooks`. Existing project memory can be used immediately. To provision a new project's directory, run `$repo-fieldbook init` from that project.
+## 使用
 
-After updating the registered checkout, reinstall from the same marketplace and start a new Codex conversation. Review the Hooks when Codex marks their definitions changed.
+在要使用记忆的项目里新开一个 Codex 会话。已有 `.repo-fieldbook/` 可以直接查询。新项目在对话框里输入 `$` 选择 RepoFieldbook，再输入 `init`。
 
-| Hook | Purpose |
-|---|---|
-| `SessionStart` | Report missing or stale check records or aged drafts. Healthy sessions with no due drafts stay quiet. |
-| `SubagentStart` | Remind subagents to use verified project notes when history matters. |
-| `PostToolUse` | Refresh derived state after a recognized Codex note edit, including `apply_patch`. |
+```text
+$repo-fieldbook:repo-fieldbook init
+```
 
-## Project maintenance
+初始化会建立空的分类目录和本地状态，保留已有笔记和忽略规则。日常查询可以直接用自然语言。
 
-Automatic capture requires explicit project opt-in and verified implementation. Save only facts that prevent a likely mistake or costly rediscovery. [A draft](.src/references/knowledge.md) includes evidence, scope, a check and invalidation conditions. A seven-day reminder leaves the original visible. Only requested maintenance may edit, merge or promote records.
+| 想做什么 | 可以这样问 |
+| --- | --- |
+| 查历史 | 当时为什么把导入改成串行？现在还有这个限制吗？ |
+| 记录经验 | 把这次超时重试导致重复导入的复现条件和回归测试记下来。 |
+| 检查记忆 | `$repo-fieldbook:repo-fieldbook doctor`，检查目录、笔记格式和链接，生成本地报告。 |
+| 整理草稿 | 看看哪些草稿可以合并，先列出理由，不要改文件。 |
 
-Init creates empty categories and ignores derived state in a new store. Existing notes and ignore rules are preserved. If the project ignores the store, its drafts remain local. To share knowledge, review the originals and choose which files to version explicitly.
+**自动记录默认关闭。** 如果希望在某个项目里开启，可以在该项目生效的 `AGENTS.md` 或 `AGENTS.override.md` 中加入下面这段话。
 
-The following commands are independent. Run Sync only when integrating [supported project workflows](.src/tools/sync-instructions.md).
+```markdown
+本项目启用 RepoFieldbook 自动记录。完成修改并验证后，只把有复用价值的新发现写入
+.repo-fieldbook/short-term/knowledge/，注明证据、适用范围和失效条件。草稿不暂存、不提交。
+```
+
+## 记忆放在哪里
+
+| 项目内的目录 | 内容 |
+| --- | --- |
+| `.repo-fieldbook/knowledge/` | 排查记录、复现条件和验证方法 |
+| `.repo-fieldbook/decisions/` | 做过的选择、原因和重新考虑的条件 |
+| `.repo-fieldbook/maxims/` | 项目明确采用的约束和适用范围 |
+| `.repo-fieldbook/pipelines/` | 可以重复使用的操作步骤 |
+| `.repo-fieldbook/short-term/` | 按以上四类存放的草稿 |
+
+普通草稿创建满七天后列为待整理，仍然可以查到。合并、转为长期记录或删除都需要明确提出。
+
+新建的记忆目录默认只忽略 `state.md` 和 `.state/`。**笔记可能出现在 `git status` 里。** 团队共享前先检查内容，按需提交。
+
+只想在本机保留未跟踪的笔记，可以用 `git rev-parse --git-path info/exclude` 找到本地排除文件，按记忆目录相对 Git 工作树根目录的位置添加一行。
+
+- 项目在仓库根目录，写 `/.repo-fieldbook/`。
+- 项目在同一仓库的 `packages/tool/` 下，写 `/packages/tool/.repo-fieldbook/`。
+
+排除规则对 Git 已经跟踪的文件无效。
+
+## 可选 Hook
+
+在 Codex 设置的 Hooks 页面或 `/hooks` 中查看并启用。不启用也能查询和手动记录。
+
+| Hook | 作用 |
+| --- | --- |
+| `SessionStart` | 提醒补做健康检查，或提示有草稿待整理 |
+| `SubagentStart` | 提醒子 Agent 在需要时核对项目记录 |
+| `PostToolUse` | 识别到 Codex 对笔记的补丁后，刷新本地状态和关系图 |
+
+## 更新与卸载
+
+先用 `codex plugin list --marketplace personal` 确认插件的 `SOURCE`。如果源码不在默认位置，把下面的路径换成实际注册的目录。更新成功后新开会话，若 Codex 提示 Hook 有变化，请重新审核。
 
 ```bash
-# Run from the intended project directory.
-bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/init-project-data.sh"
-bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/run-doctor.sh" --strict
-bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh"
+git -C "$HOME/plugins/repo-fieldbook" pull --ff-only &&
+  codex plugin add repo-fieldbook@personal
 ```
 
-Set `REPO_FIELDBOOK_SKILL_ROOT` to the checkout or installed plugin root for these commands. Doctor checks project data and managed Codex instruction routes and writes a report. Sync updates those routes in the active root `AGENTS.md` or `AGENTS.override.md` while preserving surrounding instructions.
+卸载插件不会删除项目里的 `.repo-fieldbook/`。
 
-## Repository layout
+```bash
+codex plugin remove repo-fieldbook@personal
+```
 
-- `skills/repo-fieldbook/` contains the single Codex Skill.
-- `.codex-plugin/plugin.json` and `hooks/hooks.json` package the Skill and optional lifecycle handlers.
-- `.src/references/` and `.src/tools/` hold the guidance loaded for the task.
-- `.src/core/` and `.src/scripts/` implement deterministic maintenance, path validation, locking, and atomic file updates.
+## 致谢
 
-Run `bash .src/scripts/check-repository.sh` for the checks used by CI. See the [maintainer guide](docs/maintaining.md) for source changes and native verification.
-
-## License
-
-RepoFieldbook is independently maintained and builds on [Pensieve by kingkongshot](https://github.com/kingkongshot/Pensieve) and the earlier [Pensieve-Codex integration](https://github.com/FengYing1314/Pensieve-Codex). It uses the [MIT license](LICENSE), including the original copyright and permission notice.
+RepoFieldbook 在 [kingkongshot/Pensieve](https://github.com/kingkongshot/Pensieve) 和 [Pensieve-Codex](https://github.com/FengYing1314/Pensieve-Codex) 的基础上独立维护，遵循 [MIT 许可证](LICENSE)。

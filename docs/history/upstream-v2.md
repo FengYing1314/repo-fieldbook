@@ -1,6 +1,6 @@
 # Archived upstream v2 migration notes
 
-These are historical notes from Pensieve. For current RepoFieldbook contracts, consult the [lifecycle guide](../../.src/references/skill-lifecycle.md) and the [changelog](../../CHANGELOG.md).
+These historical instructions apply to Pensieve v2. For RepoFieldbook, see the [installation guide](../../README_EN.md#install-in-codex) and [changelog](../../CHANGELOG.md).
 
 ## v2.0.0 — User-Level System + Project-Level Data
 

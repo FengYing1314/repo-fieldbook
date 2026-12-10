@@ -4,6 +4,7 @@
 
 ### Changed in 3.1.0
 
+- Add a Chinese [README](README.md), an [English guide](README_EN.md) and a [personal marketplace example](docs/marketplace.example.json).
 - Route recall, capture and requested maintenance through a shorter Skill. Check prior experience when symptoms recur or evidence overturns an assumption. Search ignored drafts directly and qualify outdated findings.
 - Start new projects empty. Keep existing notes and Git rules. Stop grading optional examples as required project policies.
 - Treat seven days as a review reminder. Keep exact paths and links to older drafts visible. Report ambiguous references instead of guessing their target.
