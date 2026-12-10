@@ -1,0 +1,4 @@
+interface:
+  display_name: "RepoFieldbook Sync to Main"
+  short_description: "Sync explicitly requested language branches"
+  default_prompt: "Use $repo-fieldbook-sync-to-main for the requested RepoFieldbook language-branch sync, using the specified source and target."

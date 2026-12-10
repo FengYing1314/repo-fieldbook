@@ -1,0 +1,63 @@
+{
+  "schema_version": 2,
+  "required_dirs": ["maxims", "decisions", "knowledge", "pipelines"],
+  "optional_dirs": ["short-term"],
+  "short_term": { "default_ttl_days": 7 },
+  "critical_files": [
+    {
+      "target": "pipelines/run-when-reviewing-code.md",
+      "template": ".src/templates/pipelines/run-when-reviewing-code.md"
+    },
+    {
+      "target": "pipelines/run-when-committing.md",
+      "template": ".src/templates/pipelines/run-when-committing.md"
+    },
+    {
+      "target": "pipelines/run-when-refactoring.md",
+      "template": ".src/templates/pipelines/run-when-refactoring.md"
+    },
+    {
+      "target": "knowledge/taste-review/content.md",
+      "template": ".src/templates/knowledge/taste-review/content.md"
+    }
+  ],
+  "memory": {
+    "start_marker": "<!-- repo-fieldbook:auto-memory:start -->",
+    "end_marker": "<!-- repo-fieldbook:auto-memory:end -->",
+    "guidance_line": "- Guidance: When a request involves knowledge retention, structural checks, version migration, or complex task decomposition, prefer invoking the `repo-fieldbook` skill."
+  },
+  "instructions": {
+    "start_marker": "<!-- repo-fieldbook:instructions:start -->",
+    "end_marker": "<!-- repo-fieldbook:instructions:end -->"
+  },
+  "integrations": {
+    "claude": {
+      "instruction_files": ["CLAUDE.md"],
+      "auto_memory": true
+    },
+    "codex": {
+      "instruction_files": ["AGENTS.md"],
+      "auto_memory": false
+    },
+    "generic": {
+      "instruction_files": [],
+      "auto_memory": false
+    }
+  },
+  "doctor": {
+    "next_step": {
+      "migrate_categories": [
+        "missing_root",
+        "missing_directory",
+        "missing_critical_file",
+        "missing_seed_file"
+      ],
+      "sync_instructions_categories": [
+        "missing_instruction_file",
+        "instruction_block_malformed",
+        "instruction_content_drift"
+      ],
+      "upgrade_categories": []
+    }
+  }
+}

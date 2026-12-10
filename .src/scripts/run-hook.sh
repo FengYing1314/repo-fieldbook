@@ -1,0 +1,80 @@
+#!/bin/bash
+# Unified hook launcher for optional Claude and Codex hook wiring.
+
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "Usage: run-hook.sh <script-name> [args...]" >&2
+  exit 1
+fi
+
+SCRIPT_NAME="$1"
+shift
+
+# NOTE: This to_posix_path is a standalone copy required before lib.sh can be
+# sourced (we need it to resolve the skill root first). Keep in sync with
+# the canonical implementation in lib.sh:to_posix_path.
+# Sync marker: v2026-03-10
+to_posix_path() {
+  local raw_path="$1"
+  [[ -n "$raw_path" ]] || {
+    echo ""
+    return 0
+  }
+
+  if [[ "$raw_path" =~ ^[A-Za-z]:[\\/].* ]]; then
+    if command -v cygpath >/dev/null 2>&1; then
+      cygpath -u "$raw_path"
+      return 0
+    fi
+
+    local drive rest drive_lower
+    drive="${raw_path:0:1}"
+    rest="${raw_path:2}"
+    rest="${rest//\\//}"
+    drive_lower="$(printf '%s' "$drive" | tr 'A-Z' 'a-z')"
+    echo "/$drive_lower$rest"
+    return 0
+  fi
+
+  echo "$raw_path"
+}
+
+ROOT_RAW="${REPO_FIELDBOOK_SKILL_ROOT:-${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}}}"
+if [[ -z "$ROOT_RAW" ]]; then
+  # The invoked launcher belongs to one concrete installation. Deriving from
+  # itself prevents a second Claude/Codex copy from silently taking over.
+  SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  ROOT_RAW="$(cd "$SELF_DIR/../.." && pwd)"
+fi
+ROOT="$(to_posix_path "$ROOT_RAW")"
+TARGET="$ROOT/.src/scripts/$SCRIPT_NAME"
+
+# v2: Ensure REPO_FIELDBOOK_PROJECT_ROOT is set for downstream scripts.
+# In hook context, CLAUDE_PROJECT_DIR is provided by Claude Code.
+# Without it, scripts inside the user-level skill root cannot resolve
+# the actual project directory.
+if [[ -z "${REPO_FIELDBOOK_PROJECT_ROOT:-}" && -n "${CLAUDE_PROJECT_DIR:-}" ]]; then
+  _resolved_pr="$(to_posix_path "$CLAUDE_PROJECT_DIR")"
+  if [[ -d "$_resolved_pr" ]]; then
+    export REPO_FIELDBOOK_PROJECT_ROOT="$_resolved_pr"
+  fi
+  unset _resolved_pr
+fi
+export REPO_FIELDBOOK_SKILL_ROOT="$ROOT"
+
+[[ -f "$TARGET" ]] || {
+  echo "Hook target not found: $TARGET" >&2
+  exit 1
+}
+
+case "$TARGET" in
+  *.py)
+    PYTHON_BIN="$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)"
+    [[ -n "$PYTHON_BIN" ]] || { echo "Python not found" >&2; exit 1; }
+    exec "$PYTHON_BIN" "$TARGET" "$@"
+    ;;
+  *)
+    exec bash "$TARGET" "$@"
+    ;;
+esac

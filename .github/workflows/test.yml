@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  parity-and-safety:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # setup-python 的 Python 3.8 构建仍支持 Ubuntu 22.04。
+          - python-version: "3.8"
+            runner: ubuntu-22.04
+          - python-version: "3.12"
+            runner: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run repository checks
+        env:
+          REPO_FIELDBOOK_TEST_TMPDIR: ${{ runner.temp }}
+          PYTHON_BIN: python
+        run: bash .src/scripts/check-repository.sh
