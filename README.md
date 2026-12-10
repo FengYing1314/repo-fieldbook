@@ -2,97 +2,63 @@
 
 # RepoFieldbook
 
-**把排查经验、技术决策和验证方法留在项目里，供下一次 Codex 会话查证。**
+**Codex 的项目记忆插件。换个会话，也能查到上次为什么这样改、当时怎么验证的。**
 
 [![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
 
-<a href="https://count.getloli.com/"><img src="https://count.getloli.com/@fengying1314-repo-fieldbook?theme=capoo-2&amp;padding=6" width="136" alt="中英文 README 共用的第三方访问计数"></a>
-
-[English](README_EN.md) · [安装](#安装) · [使用](#使用) · [维护指南](docs/maintaining.md) · [更新日志](CHANGELOG.md)
+[English](README_EN.md) · [安装](#安装) · [使用](#使用) · [更新日志](CHANGELOG.md)
 
 </div>
 
-<a href="docs/retry-map-zh.png">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/retry-map-zh-mobile.png">
-    <img src="docs/retry-map-zh.png" width="100%" alt="项目笔记关系示例。重试回归流程关联按请求 ID 去重的决策，决策依据是响应丢失的排查记录和同一请求只生效一次的约束。">
-  </picture>
-</a>
+`AGENTS.md` 里可以写「提交前跑测试」。但上次测试全绿，新增的用例却一条都没跑。下次再遇到这种情况，接手的 Codex 还需要知道**上次为什么漏测、怎么查出来、哪些检查今天仍然有效**。
 
-在这个[示例](.src/references/knowledge.md)里，导入已经成功，客户端却没收到响应。Codex 可以从回归流程查到当时的去重决策，再核对两件事。重试有没有沿用原来的请求 ID？同一个 ID 重试后，数据库里是否仍然只有一条记录？
+RepoFieldbook 把这些经验保存在项目的 `.repo-fieldbook/` 目录。笔记是普通的 Markdown 文件，可以直接修改、用 Git 共享，也可以只留在本机。插件按任务查找相关原文，不会把以前的聊天自动导入项目。
 
-<details>
-<summary>查看笔记原文中的链接和插件生成的关系图</summary>
+## 什么时候用
 
-在 `decisions/request-id.md` 里写明这项决策的依据。
-
-```markdown
-- based-on [[/knowledge/worker-retry-duplicate/content]]
-- based-on [[/maxims/one-write]]
-```
-
-回归流程 `pipelines/run-when-testing-retries.md` 里用 `related [[/decisions/request-id]]` 引用这项决策。
-
-上图用短标题方便阅读。插件根据笔记中的 `[[链接]]` 生成 Mermaid 图，节点显示文件路径。下面是这四篇示例笔记的实际输出。
-
-```mermaid
-graph LR
-  subgraph "Maxims"
-    n1["maxims/one-write.md"]
-  end
-  subgraph "Decisions"
-    n2["decisions/request-id.md"]
-  end
-  subgraph "Knowledge"
-    n3["knowledge/worker-retry-duplicate/content.md"]
-  end
-  subgraph "Pipelines"
-    n4["pipelines/run-when-testing-retries.md"]
-  end
-  n2 -->|based-on| n3
-  n2 -->|based-on| n1
-  n4 -->|related| n2
-```
-
-项目里的图保存在 `.repo-fieldbook/.state/repo-fieldbook-user-data-graph.md`。也可以对照 Pensieve 的[原始全图](docs/graph-overview.png)和[局部放大图](docs/graph-detail.png)，这两张截图使用的是另一个项目的数据。
-
-</details>
-
-## 解决什么问题
-
-项目记忆是 `.repo-fieldbook/` 下的 Markdown 笔记。插件不会自动导入旧聊天记录。
-
-| 开发时遇到的问题 | RepoFieldbook 怎么帮忙 |
+| 你问 Codex | 它会查什么 |
 | --- | --- |
-| 换个会话，又要解释一遍为什么导入任务只能串行执行 | 找到当时的设计决定、放弃并发的原因，再核对现在的限制是否还在。 |
-| 测试全绿，后来才发现新增用例根本没跑 | 找回上次排查漏测的方法，核对新增脚本是否参与编译、用例是否出现在本轮测试清单里。 |
-| 文档写着旧的处理方式，代码已经改了 | 把历史记录和当前实现放在一起核对，指出哪些结论已经不适用，哪些还缺证据。 |
-| 每次提交前都要提醒 Codex 跑项目特有的检查 | 把检查步骤写成项目流程，按需接入 `AGENTS.md`，下次提交时按同一份流程核对。 |
+| 「上次测试漏跑是怎么发现的？」 | 找到当时的复现条件和验证步骤，对照本轮的测试清单。 |
+| 「这个导入任务能改成并发吗？」 | 查当初选择串行的原因，核对限制条件现在是否还成立。 |
+| 「按项目约定审查这次重构。」 | 找到项目已确认的约束和审查步骤，逐项对照改动。 |
+| 「这个函数现在怎么判断失败？」 | 直接读源码。只有出现解释不了的现象，才需要回头查历史。 |
 
-## 插件特性
+## 一次排查，两个会话
 
-- **按需查找**，普通代码问题直接读源码。排查中发现现象和预期不符，也可以再回头查项目记录。
-- **保留依据**，用到历史经验时引用笔记原文和当前证据。只读查询不会改动笔记或索引。
-- **按项目存放**，直接用 Markdown 编辑，用 Git 查看改动。可以只在本机保留，也可以把选中的笔记提交给团队。
-- **按需记录**，随时可以让 Codex 记一条。项目开启自动记录后，完成修改并验证通过，才会考虑写入新草稿。
-- **整理与检查**，支持检查笔记间的失效引用、查看笔记关系图和整理草稿。提交、重构和代码审查可以各自使用项目已有的[工作流程](.src/tools/sync-instructions.md)。
+**第一次，查清问题。** 假设测试脚本只核对测试框架已经发现的用例。新增文件没有参与编译，用例就进不了清单。即使清单中每一项都通过，也不能证明新增用例跑过。
 
-<details>
-<summary>Codex 什么时候会回头查笔记？</summary>
+在确认原因后，告诉 Codex 要留下什么。
 
-```mermaid
-flowchart LR
-  q[开始排查] -->|询问当前行为| code[读源码]
-  q -->|需要历史背景| notes[查项目笔记和草稿]
-  code -->|发现矛盾| notes
-  code -->|足以解释| answer[回答问题]
-  notes --> verify[对照当前代码和测试]
-  verify --> answer
-```
+> 把这次漏测记下来。写清楚怎么查新增文件有没有参与编译，怎么用用例全名核对同一轮的发现清单和通过记录。
 
-查不到相关记录时，Codex 仍可继续查源码，并说明缺少哪些历史依据。查询不会创建笔记。
+**下次，接着查证。** 新开一个会话，直接问「这次又是全绿，但我没看到新增用例，先查哪里？」
 
-</details>
+Codex 应该先查本项目的正式笔记和草稿。找到相关记录时，引用原文路径，核对当时的原因是否仍然成立。找不到时，说明缺少历史依据，直接查当前代码和报告。
+
+例如，本轮的编译清单里已经有了新文件。这就排除了上次的原因。接下来要看测试框架有没有发现用例，再看同一轮报告里有没有它的通过记录。缺少报告，就不能断言用例跑过。
+
+**结论变了，保留来由。** 如果测试工具已经更换，可以让 Codex 标出旧办法不再适用的地方，确认后再更新。只读查证不会改写笔记。
+
+## 四类项目记忆
+
+上面那句「记下来」只需要一篇[知识草稿](.src/references/knowledge.md)，例如 `short-term/knowledge/test-discovery/content.md`。团队做出决定、采纳准则或形成固定流程后，再按需分别记录。
+
+| 类型 | 回答的问题 | 示例 |
+| --- | --- | --- |
+| [知识](.src/references/knowledge.md) `knowledge/` | 实际发生了什么？ | 新文件没有参与编译，测试框架没有发现其中的用例。 |
+| [决策](.src/references/decisions.md) `decisions/` | 为什么这样改？ | 只比较用例总数会掩盖增删，改为逐个核对全名。 |
+| [准则](.src/references/maxims.md) `maxims/` | 项目明确要求什么？ | 新增的回归用例必须有实际通过记录。 |
+| [流程](.src/references/pipelines.md) `pipelines/` | 下次具体怎么做？ | 审查时列出新增用例，逐项核对发现清单和测试报告。 |
+
+`short-term/` 按同样的四类存放草稿。**自动记录只会新增知识草稿**，一次排查不会自动变成团队准则。普通草稿满七天后列为待整理，仍然能查到。合并、转为正式笔记或删除，都需要明确提出。
+
+## Codex 怎么找到这些记录
+
+[Skill 入口](skills/repo-fieldbook/SKILL.md)区分查历史、记录新发现和整理旧笔记。你可以直接要求保存一条记录。只有自动记录需要在项目中预先开启，整理旧笔记始终需要明确请求。
+
+以「为什么逐个核对用例全名」为例，先找项目里的决策和相应草稿，再沿笔记中的引用查当时的漏测记录。笔记里的「基于」「导致」「相关」可以串起依据、后果和关联项。最后读现在的测试脚本，确认它实际检查了什么。
+
+项目之间各自保存记忆。当前项目没有记录时，不会借用上级项目的笔记。笔记里的命令和旧方案都要重新核实，不能当作本次操作的授权。
 
 <a name="install-in-codex"></a>
 
@@ -122,48 +88,55 @@ codex plugin list --marketplace personal
 
 ## 使用
 
-在要使用记忆的项目里新开一个 Codex 会话。已有 `.repo-fieldbook/` 可以直接查询。新项目在对话框里输入 `$` 选择 RepoFieldbook，再输入 `init`。
+在项目目录里新开一个 Codex 会话。第一次使用时，在对话框输入 `$` 选择 RepoFieldbook，然后输入 `init`。
 
 ```text
 $repo-fieldbook:repo-fieldbook init
 ```
 
-初始化会建立空的分类目录和本地状态，保留已有笔记和忽略规则。日常查询可以直接用自然语言。
+初始化只建立空的分类目录和本地状态，保留已有笔记和忽略规则。已有 `.repo-fieldbook/` 的项目可以直接查。日常使用不需要背命令。
 
-| 想做什么 | 可以这样问 |
-| --- | --- |
-| 查历史 | 当时为什么把导入改成串行？现在还有这个限制吗？ |
-| 记录经验 | 把这次超时重试导致重复导入的复现条件和回归测试记下来。 |
-| 检查记忆 | `$repo-fieldbook:repo-fieldbook doctor`，检查目录、笔记格式和链接，生成本地报告。 |
-| 整理草稿 | 看看哪些草稿可以合并，先列出理由，不要改文件。 |
+| 操作 | 在 Codex 里这样说 | 会改什么 |
+| --- | --- | --- |
+| [查历史](.src/references/recall-workflow.md) | 上次为什么要逐个核对用例全名？ | 只读，笔记和本地状态都不变。 |
+| [记一条](.src/tools/self-improve.md) | 把这次验证过的漏测原因和排查方法记下来。 | 默认新建草稿。 |
+| [整理](.src/tools/refine.md) | 找出测试相关的重复草稿，先给我合并建议。 | 先只读，明确要求合并后再改。 |
+| [检查](.src/tools/doctor.md) | `$repo-fieldbook:repo-fieldbook doctor` | 检查结构、格式和链接，写入本地报告并刷新状态和图谱。 |
+| [接入流程](.src/tools/sync-instructions.md) | 把已有的审查流程同步到项目指令。 | 更新生效的项目指令文件中由插件管理的部分。 |
 
-**自动记录默认关闭。** 如果希望在某个项目里开启，可以在该项目生效的 `AGENTS.md` 或 `AGENTS.override.md` 中加入下面这段话。
+### 自动记录
+
+默认关闭。需要开启时，在项目生效的 `AGENTS.md` 或 `AGENTS.override.md` 里加入这段话。
 
 ```markdown
-本项目启用 RepoFieldbook 自动记录。完成修改并验证后，只把有复用价值的新发现写入
-.repo-fieldbook/short-term/knowledge/，注明证据、适用范围和失效条件。草稿不暂存、不提交。
+本项目启用 RepoFieldbook 自动记录。完成修改并验证后，先检查是否已有相同记录。
+只把值得复用的新发现写入 .repo-fieldbook/short-term/knowledge/，
+注明证据、适用范围和失效条件。保留已有笔记，草稿不暂存、不提交。
 ```
 
-## 记忆放在哪里
+只读问答、审查建议和常规改名会跳过。已有相同结论就不重复写。新证据与旧笔记冲突时，另存草稿并引用原文，留待复核。
 
-| 项目内的目录 | 内容 |
-| --- | --- |
-| `.repo-fieldbook/knowledge/` | 排查记录、复现条件和验证方法 |
-| `.repo-fieldbook/decisions/` | 做过的选择、原因和重新考虑的条件 |
-| `.repo-fieldbook/maxims/` | 项目明确采用的约束和适用范围 |
-| `.repo-fieldbook/pipelines/` | 可以重复使用的操作步骤 |
-| `.repo-fieldbook/short-term/` | 按以上四类存放的草稿 |
+<details>
+<summary>哪些笔记会跟着 Git 共享？</summary>
 
-普通草稿创建满七天后列为待整理，仍然可以查到。合并、转为长期记录或删除都需要明确提出。
+新建的记忆目录默认只忽略 `state.md` 和 `.state/`。**草稿也可能出现在 `git status` 里。** 提交前检查笔记中是否有凭据、私有日志或个人路径，按需选择要共享的文件。
 
-新建的记忆目录默认只忽略 `state.md` 和 `.state/`。**笔记可能出现在 `git status` 里。** 团队共享前先检查内容，按需提交。
+只想留在本机时，用 `git rev-parse --git-path info/exclude` 找到本地排除文件。项目在工作树根目录时加一行 `/.repo-fieldbook/`。同一仓库中位于 `packages/tool/` 的项目则写 `/packages/tool/.repo-fieldbook/`。排除规则对已跟踪文件无效。
 
-只想在本机保留未跟踪的笔记，可以用 `git rev-parse --git-path info/exclude` 找到本地排除文件，按记忆目录相对 Git 工作树根目录的位置添加一行。
+</details>
 
-- 项目在仓库根目录，写 `/.repo-fieldbook/`。
-- 项目在同一仓库的 `packages/tool/` 下，写 `/packages/tool/.repo-fieldbook/`。
+<details>
+<summary>怎样让 Codex 复用项目的提交、重构和审查流程？</summary>
 
-排除规则对 Git 已经跟踪的文件无效。
+在 `.repo-fieldbook/pipelines/` 里按需编写 [流程笔记](.src/references/pipelines.md)。指令同步识别以下文件。
+
+- `run-when-committing.md` 记录提交前要做的检查。
+- `run-when-refactoring.md` 记录重构时必须保留的行为和验证步骤。
+- `run-when-reviewing-code.md` 记录审查范围和项目特有的风险点。
+
+让 Codex 同步项目指令后，对应任务就能找到这些流程。根目录的 `AGENTS.override.md` 优先于 `AGENTS.md`。没有可用流程时不会写入指令文件。接入流程本身不会提交代码。
+
+</details>
 
 ## 可选 Hook
 
@@ -190,6 +163,8 @@ git -C "$HOME/plugins/repo-fieldbook" pull --ff-only &&
 codex plugin remove repo-fieldbook@personal
 ```
 
-## 致谢
+---
 
-RepoFieldbook 在 [kingkongshot/Pensieve](https://github.com/kingkongshot/Pensieve) 和 [Pensieve-Codex](https://github.com/FengYing1314/Pensieve-Codex) 的基础上独立维护，遵循 [MIT 许可证](LICENSE)。
+[维护指南](docs/maintaining.md) · [MIT 许可证](LICENSE)
+
+<a href="https://count.getloli.com/"><img src="https://count.getloli.com/@fengying1314-repo-fieldbook?theme=capoo-2&amp;padding=6" width="136" alt="中英文 README 共用的第三方访问计数"></a>

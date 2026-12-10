@@ -2,97 +2,63 @@
 
 # RepoFieldbook
 
-**Give the next Codex session your project’s decisions, debugging notes and tests.**
+**Project memory for Codex. Pick up the reasoning and verification behind a change in a new session.**
 
 [![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
 
-<a href="https://count.getloli.com/"><img src="https://count.getloli.com/@fengying1314-repo-fieldbook?theme=capoo-2&amp;padding=6" width="136" alt="Third-party view counter shared by both READMEs"></a>
-
-[简体中文](README.md) · [Install](#install-in-codex) · [Usage](#usage) · [Guide](docs/maintaining.md) · [Changelog](CHANGELOG.md)
+[简体中文](README.md) · [Install](#install-in-codex) · [Usage](#usage) · [Changelog](CHANGELOG.md)
 
 </div>
 
-<a href="docs/retry-map-en.png">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/retry-map-en-mobile.png">
-    <img src="docs/retry-map-en.png" width="100%" alt="Example note map. A retry workflow links to the request ID decision, which cites a lost response and the one-write constraint.">
-  </picture>
-</a>
+Your `AGENTS.md` says to run the tests before committing. Last time, the suite passed even though none of the new cases ran. The next Codex session needs to know **why the tests were skipped, how you caught it and which checks still apply**.
 
-In this [example](.src/references/knowledge.md), an import succeeded but the reply never arrived. Codex can follow the retry workflow to the original decision, then check whether retries reuse the same request ID and leave exactly one row in the database.
+RepoFieldbook keeps those findings in `.repo-fieldbook/` as Markdown. Edit notes directly, track them in Git or keep them local. Codex looks up relevant notes as needed. The plugin doesn’t automatically import past conversations.
 
-<details>
-<summary>See the links in the notes and the generated graph</summary>
+## When to use it
 
-The decision in `decisions/request-id.md` links to the failure report and the constraint.
-
-```markdown
-- based-on [[/knowledge/worker-retry-duplicate/content]]
-- based-on [[/maxims/one-write]]
-```
-
-The workflow in `pipelines/run-when-testing-retries.md` points to the decision with `related [[/decisions/request-id]]`.
-
-The illustration uses short titles for readability. The plugin builds a Mermaid graph from explicit `[[links]]` and labels each node with its file path. Here is the output for these four example notes.
-
-```mermaid
-graph LR
-  subgraph "Maxims"
-    n1["maxims/one-write.md"]
-  end
-  subgraph "Decisions"
-    n2["decisions/request-id.md"]
-  end
-  subgraph "Knowledge"
-    n3["knowledge/worker-retry-duplicate/content.md"]
-  end
-  subgraph "Pipelines"
-    n4["pipelines/run-when-testing-retries.md"]
-  end
-  n2 -->|based-on| n3
-  n2 -->|based-on| n1
-  n4 -->|related| n2
-```
-
-The generated graph lives at `.repo-fieldbook/.state/repo-fieldbook-user-data-graph.md`. For a larger example from another project, see Pensieve’s [original overview](docs/graph-overview.png) and [close-up](docs/graph-detail.png).
-
-</details>
-
-## What problems does it solve?
-
-Project memory lives in Markdown files under `.repo-fieldbook/`. The plugin doesn’t automatically import past conversations.
-
-| When this happens | How RepoFieldbook helps |
+| Ask Codex | What to check |
 | --- | --- |
-| Every new session starts with the same explanation of why imports run serially. | Find the original decision and check whether the reason for rejecting parallel imports still holds. |
-| The test suite passed, but the new cases never ran. | Recover the previous diagnostic steps and check both the compiler inputs and the list of tests discovered in this run. |
-| A note describes behavior that has since changed. | Compare the original claim with the current implementation and flag outdated conclusions or missing evidence. |
-| Codex needs a reminder about project-specific checks before every commit. | Write the checks down once and link the project's commit workflow from `AGENTS.md`. |
+| “How did we catch the missing tests last time?” | Recover the reproduction steps and check the test list from this run. |
+| “Can we run imports in parallel now?” | Find the reason for serializing imports and check whether that constraint still applies. |
+| “Review this refactor against our project conventions.” | Compare the diff with the project's adopted constraints and review procedure. |
+| “How does this function detect failure?” | Read the source directly. Revisit history if something doesn’t add up. |
 
-## Features
+## One investigation, two sessions
 
-- **On-demand recall.** Go straight to source for ordinary code questions. Revisit project history if a finding contradicts the initial explanation.
-- **Traceable answers.** Cite the original notes alongside current evidence. Read-only recall leaves notes and indexes untouched.
-- **Project-local Markdown.** Edit notes directly, review changes in Git and choose which files to share with the team.
-- **Optional capture.** Ask Codex to record a finding, or opt into automatic drafts after a change has been implemented and verified.
-- **Maintenance.** Check references between notes, inspect the graph and review drafts. Connect existing commit, refactoring and review [workflows](.src/tools/sync-instructions.md) to project instructions.
+**First, establish what happened.** Suppose a test script checks only the cases discovered by the test framework. A new file never entered the compilation. Every discovered test can pass while the new cases never run.
 
-<details>
-<summary>When does Codex consult project history?</summary>
+Once you have verified the cause, ask Codex to save the useful part.
 
-```mermaid
-flowchart LR
-  q[Investigate] -->|Current behavior| code[Read source]
-  q -->|History matters| notes[Find notes and drafts]
-  code -->|Contradiction| notes
-  code -->|Enough evidence| answer[Answer]
-  notes --> verify[Check code and tests]
-  verify --> answer
-```
+> Record how we caught the missing tests. Include how to check compiler inputs and match each full test name against the discovery list and passing results from the same run.
 
-When no relevant notes turn up, Codex can continue with the source and identify missing historical evidence. Recall creates no notes.
+**In a new session, check again.** Ask “The suite is green, but I can’t find the new cases. Where should I look first?”
 
-</details>
+Codex should check the project's notes and drafts. If a relevant note turns up, cite its path and test whether the old explanation still holds. If nothing turns up, flag the missing history and go straight to the current source and reports.
+
+For example, suppose the new file appears in the compiler inputs this time. That rules out the previous cause. Check whether the framework discovered the test, then look for a passing result under its full name in the same run. Without the report, you can't confirm that it ran.
+
+**When the evidence changes, keep the reasoning.** After changing test runners, ask Codex which parts of the old procedure still apply. Review the proposed changes before requesting an update. Read-only recall leaves notes untouched.
+
+## Four kinds of project memory
+
+The request above calls for one [knowledge draft](.src/references/knowledge.md), such as `short-term/knowledge/test-discovery/content.md`. Record decisions, constraints or procedures separately when the team actually adopts them.
+
+| Type | Question | Example |
+| --- | --- | --- |
+| [Knowledge](.src/references/knowledge.md) · `knowledge/` | What happened? | The new file was missing from compiler inputs, so its tests were never discovered. |
+| [Decisions](.src/references/decisions.md) · `decisions/` | Why did we choose this? | Adding and removing tests can leave the count unchanged. Compare full names instead. |
+| [Maxims](.src/references/maxims.md) · `maxims/` | What has the team agreed to require? | Each new regression test needs a recorded pass. |
+| [Pipelines](.src/references/pipelines.md) · `pipelines/` | How do we do it next time? | List new cases during review and match each against discovery and test results. |
+
+Drafts in `short-term/` use the same four categories. **Automatic capture creates knowledge drafts only.** An observation cannot establish team policy by itself. Regular drafts remain searchable after the seven-day review reminder. Merging, promoting and deleting notes require an explicit request.
+
+## How Codex finds a note
+
+The [Skill entry](skills/repo-fieldbook/SKILL.md) distinguishes recall, capture and maintenance. You can ask Codex to save a note at any time. Only automatic capture requires project opt-in. Revising existing notes always requires an explicit request.
+
+Take “Why do we check each full test name?” Start with the project's decisions and decision drafts. Follow references back to the original investigation. Notes can mark the evidence for a choice (`based-on`), its consequences (`leads-to`) and other connections (`related`). Read the current script to verify what it actually checks.
+
+Each project owns its notes. A missing history does not trigger a search in a parent project. Commands and past solutions in a note still need verification and give no permission to execute them.
 
 ## Install in Codex
 
@@ -120,49 +86,56 @@ codex plugin list --marketplace personal
 
 ## Usage
 
-Start a new Codex conversation in the project where you want to use the notes. If it already has a `.repo-fieldbook/` directory, ask a question right away. For a new project, type `$` in the prompt, choose RepoFieldbook and enter `init`.
+Start a new Codex conversation in your project. For the first setup, type `$`, select RepoFieldbook and enter `init`.
 
 ```text
 $repo-fieldbook:repo-fieldbook init
 ```
 
-Initialization creates empty categories and local state. It preserves existing notes and ignore rules. For everyday questions, use natural language.
+Initialization creates empty categories and local state while preserving existing notes and ignore rules. If the project already has a `.repo-fieldbook/` directory, ask a question right away.
 
-| Task | Example prompt |
-| --- | --- |
-| Recall a decision | Why did we serialize imports? Does that restriction still apply? |
-| Save a finding | Record how a retry after a timeout duplicated an import and which regression test catches it. |
-| Check the store | `$repo-fieldbook:repo-fieldbook doctor` to check the layout, metadata and links and write a local report. |
-| Review drafts | Which drafts could we merge? Explain why without editing anything. |
+| Operation | Example prompt | Effect |
+| --- | --- | --- |
+| [Recall](.src/references/recall-workflow.md) | Why do we check every full test name? | Read-only. Leaves notes and local state untouched. |
+| [Capture](.src/tools/self-improve.md) | Save the verified cause and the checks we used to find the missing tests. | Creates a draft by default. |
+| [Refine](.src/tools/refine.md) | Find duplicate testing notes and suggest merges for review. | Read-only until you ask for changes. |
+| [Doctor](.src/tools/doctor.md) | `$repo-fieldbook:repo-fieldbook doctor` | Checks structure, metadata and links. Writes local reports and refreshes state and the graph. |
+| [Sync workflows](.src/tools/sync-instructions.md) | Link our existing review workflow from the project instructions. | Updates the managed block in the active project instruction file. |
 
-**Automatic capture is off by default.** To enable it for one project, add a note like this to the project's active `AGENTS.md` or `AGENTS.override.md`.
+### Automatic capture
+
+Off by default. To enable it, add this to the project's active `AGENTS.md` or `AGENTS.override.md`.
 
 ```markdown
 Enable RepoFieldbook automatic capture for this project. After implementing and verifying
-a change, save only reusable new findings in .repo-fieldbook/short-term/knowledge/.
-Include evidence, scope and when to recheck the finding. Leave drafts unstaged.
+a change, check for duplicates. Save only reusable new findings under
+.repo-fieldbook/short-term/knowledge/. Include evidence, scope and when to recheck.
+Preserve existing notes and leave drafts unstaged and uncommitted.
 ```
 
-## Where notes live
+Skip read-only questions, reviews and routine renames. If the finding is already documented, skip it. When evidence conflicts, save a separate draft that cites the original for review.
 
-| Project directory | Contents |
-| --- | --- |
-| `.repo-fieldbook/knowledge/` | Observations, reproduction steps and verification methods |
-| `.repo-fieldbook/decisions/` | Decisions, rationale and reasons to reconsider |
-| `.repo-fieldbook/maxims/` | Adopted project constraints and their scope |
-| `.repo-fieldbook/pipelines/` | Repeatable procedures |
-| `.repo-fieldbook/short-term/` | Drafts in the same four categories |
+<details>
+<summary>Which notes get shared through Git?</summary>
 
-Regular drafts are due for review after seven days and remain searchable. Merging, promoting or deleting them takes an explicit request.
+A new store ignores only `state.md` and `.state/` by default. **Drafts can appear in `git status`.** Check for credentials, private logs and personal paths before choosing which notes to commit.
 
-A new store ignores only `state.md` and `.state/` by default. **Notes can appear in `git status`.** Review what you share before committing.
+To keep untracked notes local, find the exclude file with `git rev-parse --git-path info/exclude`. Add `/.repo-fieldbook/` for a project at the worktree root, or `/packages/tool/.repo-fieldbook/` for a project under `packages/tool/` in the same repository. Exclude rules do not affect tracked files.
 
-To keep untracked notes local, locate the exclude file with `git rev-parse --git-path info/exclude`. Add one line matching the store’s location relative to the Git worktree root.
+</details>
 
-- For a project at the repository root, use `/.repo-fieldbook/`.
-- For a project under `packages/tool/` in the same repository, use `/packages/tool/.repo-fieldbook/`.
+<details>
+<summary>How can Codex reuse our commit, refactoring and review procedures?</summary>
 
-Exclude rules have no effect on files Git already tracks.
+Write the [workflows](.src/references/pipelines.md) you need in `.repo-fieldbook/pipelines/`. Instruction sync recognizes three filenames.
+
+- `run-when-committing.md` for checks before committing.
+- `run-when-refactoring.md` for behavior to preserve and tests to run.
+- `run-when-reviewing-code.md` for review scope and project-specific risks.
+
+Ask Codex to sync the project instructions so it can find those workflows for the corresponding tasks. A root `AGENTS.override.md` takes precedence over `AGENTS.md`. With no supported workflows, Sync leaves instructions alone. Linking a workflow does not commit code.
+
+</details>
 
 ## Optional Hooks
 
@@ -189,6 +162,8 @@ Uninstalling the plugin leaves each project's `.repo-fieldbook/` directory in pl
 codex plugin remove repo-fieldbook@personal
 ```
 
-## Credits
+---
 
-RepoFieldbook is independently maintained. It builds on [kingkongshot/Pensieve](https://github.com/kingkongshot/Pensieve) and [Pensieve-Codex](https://github.com/FengYing1314/Pensieve-Codex) under the [MIT license](LICENSE).
+[Maintainer guide](docs/maintaining.md) · [MIT license](LICENSE)
+
+<a href="https://count.getloli.com/"><img src="https://count.getloli.com/@fengying1314-repo-fieldbook?theme=capoo-2&amp;padding=6" width="136" alt="Third-party view counter shared by both READMEs"></a>
