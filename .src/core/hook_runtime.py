@@ -4,7 +4,6 @@ import datetime as dt
 import json
 import os
 import re
-import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,30 +45,15 @@ def project_data_root_path(project_root: Path) -> Path:
     return project_root / DATA_DIRECTORY
 
 
-def file_mode(path: Path) -> int:
-    try:
-        return path.lstat().st_mode
-    except FileNotFoundError:
-        return 0
-
-
-def find_repo_fieldbook_project(cwd: Path, *, strict: bool = False) -> Optional[Path]:
-    """查找最近的项目记忆目录，可要求权限错误阻止继续向上搜索。"""
+def find_repo_fieldbook_project(cwd: Path) -> Optional[Path]:
     try:
         current = cwd.expanduser().resolve()
     except OSError:
-        if strict:
-            raise
         return None
     if current.is_file():
         current = current.parent
     for directory in (current, *current.parents):
-        data_root = project_data_root_path(directory)
-        if strict:
-            mode = file_mode(data_root)
-            if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
-                return directory
-        elif data_root.is_dir():
+        if project_data_root_path(directory).is_dir():
             return directory
         # 子模块和链接工作树也有独立边界，其 .git 是文件。
         git_marker = directory / ".git"
@@ -175,10 +159,10 @@ def session_semantics(
         return HookSemantics(
             event="session-start",
             additional_context=(
-                "[RepoFieldbook] Project memory exists, but initialization is not recorded. "
-                "Continue the current task using original entries and source. Run init/doctor only when setup or maintenance is authorized; read-only tasks must not refresh state."
+                "[RepoFieldbook] Project memory exists without an initialization record. "
+                "Continue the current task using original notes and source. Setup and health checks require authorized maintenance."
             ),
-            system_message="RepoFieldbook project memory needs init and doctor.",
+            system_message="RepoFieldbook initialization record is missing.",
         )
 
     if checked_version != skill_version:
@@ -187,9 +171,9 @@ def session_semantics(
             event="session-start",
             additional_context=(
                 f"[RepoFieldbook] Health check is stale for version {skill_version} (recorded: {recorded}). "
-                "Continue from original entries and source. Run Doctor only for authorized maintenance, never to unblock a read-only task."
+                "Continue from original notes and source. Run Doctor only within authorized maintenance."
             ),
-            system_message="RepoFieldbook project memory needs a doctor check.",
+            system_message="RepoFieldbook health check record is stale.",
         )
 
     total, due = count_due_short_term(data_root, today=today)
@@ -199,9 +183,9 @@ def session_semantics(
         event="session-start",
         additional_context=(
             f"[RepoFieldbook] {due} of {total} short-term item(s) are at least {SHORT_TERM_TTL_DAYS} days old. "
-            "Use repo-fieldbook refine to promote, merge, or delete them; continue the current task unless refinement was requested."
+            "Continue the current task. Review aged notes when the user requests memory maintenance."
         ),
-        system_message=f"RepoFieldbook: {due} short-term item(s) are due for refine.",
+        system_message=f"RepoFieldbook: {due} short-term item(s) have reached review age.",
     )
 
 
@@ -209,10 +193,8 @@ def subagent_semantics(project_root: Path) -> Optional[HookSemantics]:
     if not project_data_root_path(project_root).is_dir():
         return None
     context = (
-        "[RepoFieldbook recall] Use the Skill's read-only recall workflow before broad exploration. "
-        f"For manual lookup, consult {DATA_DIRECTORY}/state.md and original notes. "
-        "Verify evidence against source and follow the current task's authorization. Open at most five entries, "
-        "run at most two targeted searches, and keep total recall operations at ten. Cite original note paths."
+        "[RepoFieldbook] When prior project knowledge can narrow the task, use the read-only recall workflow. "
+        f"Search the owning project's original notes, usually under {DATA_DIRECTORY}/, and verify them against current evidence."
     )
     return HookSemantics(event="subagent-start", additional_context=context)
 

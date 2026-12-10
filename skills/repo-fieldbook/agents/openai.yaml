@@ -1,6 +1,6 @@
 interface:
   display_name: "RepoFieldbook"
-  short_description: "Structured project memory and workflow routing"
-  default_prompt: "Use $repo-fieldbook to recall this project's knowledge and route the requested workflow."
+  short_description: "Maintain project memory and lifecycle workflows"
+  default_prompt: "Use $repo-fieldbook to identify the requested maintenance workflow and carry it out within scope."
 policy:
   allow_implicit_invocation: true

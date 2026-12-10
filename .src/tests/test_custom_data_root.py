@@ -84,4 +84,4 @@ class CustomDataRootTests(RepoFieldbookTestCase):
             extra_env={**environment, "REPO_FIELDBOOK_STATE_ROOT": state_dir.name},
         )
         output = json.loads(session.stdout)
-        self.assertIn("1 short-term item(s) are due", output["systemMessage"])
+        self.assertIn("1 short-term item(s) have reached review age", output["systemMessage"])

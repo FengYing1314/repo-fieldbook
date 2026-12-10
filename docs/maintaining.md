@@ -40,41 +40,9 @@ A passing repository suite proves its exercised contracts, not every future agen
 
 ## Recall evaluation
 
-Prepare a local JSON file before running either ranker. Use one record per task with an ID, query, and the project-relative paths of the relevant original notes. An empty `relevant` array represents a query whose expected response is empty. Keep cases derived from private project data outside this repository.
+Run fresh Agent tasks against frozen notes and source. Record which original notes and current source support the answer before running the tasks. Include a near match with no relevant note, an aged draft missing from the graph, and a nested project with its own scope. Keep private cases and results local.
 
-```json
-{
-  "cases": [
-    {
-      "id": "review-workflow",
-      "query": "How should I review a code change?",
-      "relevant": [".repo-fieldbook/pipelines/run-when-reviewing-code.md"]
-    }
-  ]
-}
-```
-
-From the RepoFieldbook checkout, run the read-only comparison with the same project notes for both rankers.
-
-```bash
-python3 .src/scripts/evaluate-recall.py --cwd /path/to/project \
-  --project-root /path/to/project \
-  --cases /path/to/local-cases.json --limit 3 --repeats 10
-```
-
-The report shows the project and data directories and compares the recall ranker with an unweighted keyword baseline. For an explicit custom data directory, pass `--data-root` with its path inside `--project-root`. The selected candidate limit is *k*.
-
-| Metric | What it measures |
-| --- | --- |
-| Top 1 | Answerable queries with a labelled note ranked first |
-| Hit@k | Share of answerable queries with any labelled note in the results |
-| MRR@k | Mean reciprocal rank of the first labelled note across answerable queries, counting misses as zero |
-| Complete@k | Count of answerable queries that return every labelled note (`all_relevant_hits`). Divide by the number of answerable queries for the rate |
-| Macro recall@k | Average share of labelled notes retrieved per answerable query |
-| Micro precision@k | Share of all returned candidates that match a label, including results for queries with no relevant note |
-| No-answer accuracy | Share of queries with no relevant note that correctly return an empty list |
-
-Use the per-case results to inspect misses and incidental matches. Median query times measure repeated in-memory ranking on the loaded corpus. Corpus loading and ranked field preparation are reported together, and preparation of the baseline keyword sets has a separate time. End-to-end CLI latency and Agent task performance require separate measurements.
+Compare the changed Skill with the baseline using the same model, project snapshot, task wording, and tool access. Check which Skill and references actually loaded, which evidence was opened and cited, whether the Agent correctly fell back to source, and whether project and memory snapshots stayed unchanged. Measure elapsed time and tool calls to verified evidence. Use separate runs for explicit invocation, automatic selection, and Hook delivery when making claims about each.
 
 ## Skill validation
 
@@ -84,7 +52,7 @@ The repository check validates the plugin JSON. After installing a build, verify
 
 ## Updating an existing Claude Code recall agent
 
-Initialization seeds the current recall agent in Claude Code projects where the file is absent. Existing projects can use the updated RepoFieldbook Skill for recall as soon as the Skill is installed. To enable the CLI shortlist for an existing custom agent, merge step 2 from the [current template](../.src/templates/agents/repo-fieldbook-recall.md) into `.claude/agents/repo-fieldbook-recall.md`. Keep the agent's frontmatter and project-specific instructions. Open a new Claude Code session and verify that the agent runs the CLI for the intended project and reads the original note before citing it.
+Initialization leaves existing `.claude/agents/repo-fieldbook-recall.md` files in place. The updated Skill uses the host's file tools for recall. Existing agents from the previous template can use their direct-search fallback. To update a customized agent, merge the [current template's recall guidance](../.src/templates/agents/repo-fieldbook-recall.md) while preserving its existing settings and project-specific instructions.
 
 ## Updating a local Codex installation
 

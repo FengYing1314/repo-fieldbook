@@ -1,27 +1,14 @@
 ---
 name: repo-fieldbook
 description: >-
-  Retrieve and maintain project-local RepoFieldbook knowledge. Use for relevant project
-  memory lookup, explicitly requested maintenance, or enabled factual capture
-  after implementation; route the seven existing lifecycle workflows.
+  Recall relevant project facts, decisions, pitfalls, and workflows from RepoFieldbook.
+  Also use for requested memory maintenance or project-enabled factual capture after verified implementation.
 ---
 
 # RepoFieldbook
 
-Route requests within the current task and existing authorization. Retrieval is read-only. Decide whether the completed implementation established a reusable project fact before loading capture instructions; routine mechanical edits with no new fact skip capture and memory scans. Automatic capture otherwise requires explicit project enablement and follows `.src/tools/self-improve.md`.
+- For **recall**, use the [read-only workflow](.src/references/recall-workflow.md) to find and verify evidence for the current task.
+- For **maintenance**, match the requested action in the [workflow table](.src/references/tool-boundaries.md) and read its linked contract. Keep writes within the authorized scope.
+- For **automatic capture**, open [Self-Improve](.src/tools/self-improve.md) only after verified implementation in a project with explicit capture opt-in and a new reusable fact. Routine changes skip capture and deduplication scans.
 
-Resolve the repository root containing `.src/manifest.json` as `REPO_FIELDBOOK_SKILL_ROOT`. For lifecycle commands that accept `--client`, select the caller or requested integration from `auto|codex|claude|both|generic`. Only an explicit `both` selects both integrations. The recall query is client-neutral. Hooks are optional acceleration and must not be required for any core tool.
-
-## Routing
-- For read-only project memory lookup, follow the [shared recall workflow](.src/references/recall-workflow.md).
-- Init: Initialize project data when requested; this does not enable automatic capture or start a code review. Tool spec: `.src/tools/init.md`.
-- Upgrade: Refresh RepoFieldbook skill source code in the global git clone. Tool spec: `.src/tools/upgrade.md`.
-- Migrate: Provision missing project data or import project-root runtime state. Tool spec: `.src/tools/migrate.md`.
-- Doctor: Scan project data and only the selected client integration. Tool spec: `.src/tools/doctor.md`.
-- Self-Improve: Capture new short-term facts under an enabled policy, or perform explicitly requested memory updates. Tool spec: `.src/tools/self-improve.md`.
-- Refine: Refine the knowledge base with triage review and compression. Tool spec: `.src/tools/refine.md`.
-- Sync Instructions: Write existing pipeline short routes into the selected `CLAUDE.md` and/or `AGENTS.md`. Tool spec: `.src/tools/sync-instructions.md`.
-- Graph View: Read `.state/repo-fieldbook-user-data-graph.md` under the project's active data directory.
-
-## Project Data
-Use the project's `.repo-fieldbook/` directory. Read `state.md` there for current lifecycle state. See `.src/references/directory-layout.md` for path details.
+For lifecycle commands, use the installation containing `.src/manifest.json` as `REPO_FIELDBOOK_SKILL_ROOT`. Select the caller's or requested client when the command accepts `--client`. Select `both` only when explicitly requested.

@@ -9,7 +9,7 @@
 
 </div>
 
-RepoFieldbook supports Codex, Claude Code, and other skill-capable clients. It keeps project-owned memory in `.repo-fieldbook/` and loads the relevant parts for each task. Knowledge, settled decisions, engineering maxims, reusable pipelines, and short-term conclusions remain available across clients.
+RepoFieldbook supports Codex, Claude Code, and other skill-capable clients. It keeps project-owned memory in `.repo-fieldbook/` so an agent can retrieve the relevant facts, decisions, maxims, pipelines, and drafts on demand.
 
 ## Why use it
 
@@ -17,7 +17,7 @@ RepoFieldbook supports Codex, Claude Code, and other skill-capable clients. It k
 |---|---|
 | Re-explain project boundaries each session | Reuse cached locations, call chains, and module boundaries |
 | Revisit settled trade-offs | Read active decisions and maxims before changing code |
-| Reconstruct commit/review/refactor procedures | Follow executable project pipelines |
+| Reconstruct commit/review/refactor procedures | Find the project procedure that applies to the task |
 | Lose useful conclusions in chat history | Stage them in `short-term/`, then refine or promote them |
 | Inject one large instruction file | Route to a small set of relevant entries on demand |
 
@@ -60,18 +60,18 @@ The packaging follows OpenAI's [Claude plugin migration guidance](https://develo
 
 | Purpose | Claude Code | Codex | Shared result |
 |---|---|---|---|
-| Skill entry | Root `SKILL.md` | `skills/repo-fieldbook` | Same seven tool specifications under `.src/` |
+| Skill entry | Root `SKILL.md` | `repo-fieldbook-recall` for recall and `repo-fieldbook` for maintenance | Shared recall and maintenance guidance under `.src/` |
 | Session reminder | `SessionStart` | `SessionStart` | Same health/version/short-term decision |
 | Subagent recall | native `SubagentStart` + optional `repo-fieldbook-recall` agent | native `SubagentStart` + `repo-fieldbook-recall` Skill | Same compact recall guidance |
 | Edit synchronization | `Write/Edit/MultiEdit` file paths | `apply_patch` command paths | Same five data directories and state refresh |
 | Instruction entry | `CLAUDE.md` + optional `MEMORY.md` | `AGENTS.md` + native Skill | Client-specific files never leak across modes |
-| Hooks unavailable | Manual tools | Manual tools | Core workflow remains complete |
+| Hooks unavailable | Skill and file tools | Skill and file tools | Recall and maintenance remain available |
 
 Healthy projects with no due short-term entries receive no session context. Hooks skip projects without a `.repo-fieldbook/` directory. Hook context is capped at 500 tokens.
 
 ## Installation
 
-Prerequisites: `git`, `bash`, and Python 3.8+.
+Read-only recall uses the client's file search and read tools. The installation, Hooks, and lifecycle scripts below use `git`, `bash`, and Python 3.8+.
 
 For the lifecycle commands below, set `REPO_FIELDBOOK_SKILL_ROOT` to the source checkout or installed plugin root you are using.
 
@@ -192,6 +192,8 @@ codex plugin add repo-fieldbook@personal
 ```
 
 ## Architecture
+
+Skill descriptions route requests. The loaded Skill selects one relevant workflow. Recall opens project notes and primary evidence on demand. Maintenance opens the matching contract, with category specifications used only when needed. Runtime scripts handle deterministic lifecycle behavior such as migration, atomic writes, locks, and integration updates.
 
 ```text
 RepoFieldbook/

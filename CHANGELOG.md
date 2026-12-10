@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-### Added
+### Changed
 
-- Add a read-only project memory query with ranked paths and evidence, plus a local comparison against a keyword baseline.
+- Use the agent's file tools for read-only recall. Share retrieval and verification guidance across clients, and separate recall from maintenance and opt-in capture.
+- Shorten Hook guidance and replace the experimental recall ranker and evaluator with Agent-level verification of evidence, scope, and side effects.
 
 ## v2.0.0 — Canonical RepoFieldbook layout
 

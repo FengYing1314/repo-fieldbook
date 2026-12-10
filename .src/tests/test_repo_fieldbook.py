@@ -168,7 +168,8 @@ class HookParityTests(RepoFieldbookTestCase):
     def test_session_start_scenarios(self) -> None:
         # Uninitialized project memory.
         semantics = hook_runtime.session_semantics(self.project, "1.4.0")
-        self.assertIn("initialization is not recorded", semantics.additional_context)
+        self.assertIn("without an initialization record", semantics.additional_context)
+        self.assertIn("authorized maintenance", semantics.additional_context)
 
         # Seed-only and healthy: no injection.
         self.marker()
@@ -705,16 +706,12 @@ class ClaudeIntegrationTests(RepoFieldbookTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(tree_snapshot(self.home), before)
 
-    def test_claude_agent_template_is_self_contained_and_has_no_second_memory_authority(self) -> None:
+    def test_claude_agent_template_has_no_separate_memory_or_installation_override(self) -> None:
         template = (REPO_ROOT / ".src" / "templates" / "agents" / "repo-fieldbook-recall.md").read_text(
             encoding="utf-8"
         )
         self.assertNotIn("${REPO_FIELDBOOK_SKILL_ROOT}", template)
         self.assertNotIn("\nmemory:", template)
-        self.assertIn("at most five", template)
-        self.assertIn("at most two", template)
-        self.assertIn("at most ten", template)
-        self.assertIn("only knowledge authority", template)
 
 
 class UpgradeSafetyTests(RepoFieldbookTestCase):

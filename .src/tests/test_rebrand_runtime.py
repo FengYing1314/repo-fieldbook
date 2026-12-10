@@ -22,7 +22,7 @@ class CanonicalRuntimeTests(RepoFieldbookTestCase):
         before = tree_snapshot(self.project)
 
         session = self.hook("codex", "session-start", {"cwd": str(self.project)})
-        self.assertIn("needs init and doctor", json.loads(session.stdout)["systemMessage"])
+        self.assertIn("initialization record is missing", json.loads(session.stdout)["systemMessage"])
         self.assertEqual(tree_snapshot(self.project), before)
 
         self.run_script("repo-fieldbook-session-marker.sh", "--client", "codex", "--mode", "record", "--event", "doctor")
@@ -74,4 +74,6 @@ class CanonicalRuntimeTests(RepoFieldbookTestCase):
 
         self.assertEqual(shell.stdout.splitlines(), [str(self.project), str(data), str(data / ".state")])
         self.assertEqual(hook_runtime.find_repo_fieldbook_project(child), self.project.resolve())
-        self.assertIn(".repo-fieldbook/state.md", subagent.stdout)
+        context = json.loads(subagent.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(".repo-fieldbook/", context)
+        self.assertIn("read-only recall", context)
