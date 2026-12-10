@@ -61,294 +61,108 @@ if [[ "$OUTPUT" != "-" ]]; then
     if [[ "$OUTPUT" != /* ]]; then
         OUTPUT="$PROJECT_ROOT/$OUTPUT"
     fi
-    mkdir -p "$(dirname "$OUTPUT")"
 fi
-
-# Build a stable file list without relying on GNU-only flags (e.g., sort -z).
-files=()
-while IFS= read -r file; do
-    files+=("$file")
-done < <(find "$ROOT" -type f -name '*.md' | LC_ALL=C sort)
 
 ensure_python_env
-[[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
-
-expired_paths() {
-    "$PYTHON_BIN" - "$ROOT" "$SCRIPT_DIR/../core" <<'PY'
+exec "$PYTHON_BIN" -B - "$ROOT" "$OUTPUT" "$SCRIPT_DIR/../core" <<'PY'
+import os
+import posixpath
+import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 
-sys.path.insert(0, sys.argv[2])
-from note_metadata import short_term_cutoff, short_term_dates
+sys.path.insert(0, sys.argv[3])
+from hook_runtime import write_text_atomic_if_changed
+from note_metadata import CATEGORIES, note_paths
 
-root = Path(sys.argv[1])
-cutoff = short_term_cutoff()
-for path, created in short_term_dates(root):
-    if created <= cutoff:
-        print(path.relative_to(root).as_posix())
+root = Path(sys.argv[1]).absolute()
+output = Path(sys.argv[2]).absolute() if sys.argv[2] != "-" else None
+
+members = defaultdict(list)
+aliases = defaultdict(set)
+ids = {}
+links = []
+
+
+for path in note_paths(root):
+    if path == output:
+        continue
+    rel = path.relative_to(root).as_posix()
+    logical = rel[len("short-term/"):] if rel.startswith("short-term/") else rel
+    members[logical.split("/", 1)[0]].append(rel)
+    ids[rel] = f"n{len(ids) + 1}"
+    # 不带层级的引用只有在两层合起来唯一时才能确定目标。
+    for alias in (rel[:-3], logical[:-3], path.stem):
+        aliases[alias].add(rel)
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            label = ""
+            for keyword, chinese in (("based-on", "基于"), ("leads-to", "导致"), ("related", "相关")):
+                if keyword in line.lower() or chinese in line:
+                    label = keyword
+                    break
+            for raw in re.findall(r"\[\[([^\[\]]+)\]\]", line):
+                token = raw.split("|", 1)[0].split("#", 1)[0].strip()
+                if token:
+                    links.append((rel, label, token))
+
+
+def resolve(source, token):
+    key = token[:-3] if token.endswith(".md") else token
+    if key.startswith(("./", "../")):
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(source), key + ".md"))
+        return target if target in ids else None
+    if key.startswith("/"):
+        target = key[1:] + ".md"
+        return target if target in ids else None
+    targets = aliases.get(key, ())
+    return next(iter(targets)) if len(targets) == 1 else None
+
+
+lines = ["<!-- AUTO-GENERATED FILE. DO NOT EDIT MANUALLY. -->", "",
+         "# RepoFieldbook User Data Graph", "", "```mermaid", "graph LR"]
+for category in CATEGORIES:
+    if not members[category]:
+        continue
+    lines.append(f'  subgraph "{category.title()}"')
+    for rel in members[category]:
+        label = rel.replace('"', "#quot;").replace("\n", " ").replace("\r", " ")
+        lines.append(f'    {ids[rel]}["{label}"]')
+    lines.append("  end")
+
+edges = set()
+unresolved = set()
+for src, label, token in links:
+    target = resolve(src, token)
+    if target:
+        edges.add((src, label, target))
+    else:
+        unresolved.add((src, token))
+
+resolved = 0
+for src, label, target in sorted(edges):
+    if label == "leads-to" and (target, "based-on", src) in edges:
+        continue
+    annotation = f"|{label}|" if label else ""
+    lines.append(f"  {ids[src]} -->{annotation} {ids[target]}")
+    resolved += 1
+
+lines.extend(["```", "", "### Summary", "", f"- Notes scanned: {len(ids)}",
+              f"- Links found: {len(links)}", f"- Links resolved: {resolved}",
+              f"- Links unresolved: {len(unresolved)}"])
+if unresolved:
+    lines.extend(["", "### Unresolved Links", ""])
+    for src, token in sorted(unresolved):
+        lines.append(f"- `{src}` -> `[[{token}]]`")
+
+text = "\n".join(lines) + "\n"
+if output is None:
+    sys.stdout.write(text)
+else:
+    if output.is_symlink():
+        sys.exit(f"Refused redirected graph output: {output}")
+    os.umask(0o077)
+    write_text_atomic_if_changed(output, text)
+    print(f"✅ Graph generated: {output}")
 PY
-}
-
-run_awk() {
-expired_paths | awk \
-    -v root="$ROOT" \
-    -v output="$OUTPUT" '
-function trim(s) {
-    sub(/^[[:space:]]+/, "", s)
-    sub(/[[:space:]]+$/, "", s)
-    return s
-}
-function relpath(path, r) {
-    if (index(path, r "/") == 1) return substr(path, length(r) + 2)
-    if (path == r) return ""
-    return path
-}
-function strip_short_term(rel) {
-    if (index(rel, "short-term/") == 1) return substr(rel, 12)
-    return rel
-}
-function category(rel, arr, n, stripped) {
-    stripped = strip_short_term(rel)
-    n = split(stripped, arr, "/")
-    if (n <= 1) return "root"
-    return arr[1]
-}
-function allowed(cat) {
-    return (cat == "root" || cat == "maxims" || cat == "decisions" || cat == "knowledge" || cat == "pipelines")
-}
-function basename_noext(path, arr, n) {
-    n = split(path, arr, "/")
-    return arr[n]
-}
-function add_member(cat, rel, key) {
-    key = cat SUBSEP rel
-    if (!(key in member_seen)) {
-        member_seen[key] = 1
-        member_list[cat] = member_list[cat] rel "\n"
-        node_count++
-        node_order[node_count] = rel
-        node_cat[rel] = cat
-    }
-}
-function is_generated_graph(rel) {
-    if (rel ~ /^graph(\.[^\/]+)?\.md$/) return 1
-    if (rel ~ /^_repo_fieldbook-graph(\.[^\/]+)?\.md$/) return 1
-    if (rel ~ /^repo-fieldbook-graph(\.[^\/]+)?\.md$/) return 1
-    return 0
-}
-BEGIN {
-    node_count = 0
-    edge_count = 0
-    cats[1] = "root";      cat_title["root"] = "Root"
-    cats[2] = "maxims";    cat_title["maxims"] = "Maxims"
-    cats[3] = "decisions"; cat_title["decisions"] = "Decisions"
-    cats[4] = "knowledge"; cat_title["knowledge"] = "Knowledge"
-    cats[5] = "pipelines"; cat_title["pipelines"] = "Pipelines"
-}
-{
-    if (FILENAME == "-") {
-        expired_path[$0] = 1
-        next
-    }
-    if (FNR == 1) {
-        file_allowed = 0
-        if (FILENAME == output) {
-            next
-        }
-        path = relpath(FILENAME, root)
-        if (is_generated_graph(path)) {
-            next
-        }
-        current_rel = strip_short_term(path)
-        current_cat = category(current_rel)
-        if (allowed(current_cat)) {
-            if (path in expired_path) {
-                # 记录到期条目的路径用于验证引用，图中仍省略该条目的节点和出边。
-                omitted = current_rel
-                sub(/\.md$/, "", omitted)
-                if (!(omitted in omitted_path)) {
-                    omitted_path[omitted] = 1
-                    omitted_base_count[basename_noext(omitted)]++
-                }
-            } else {
-                add_member(current_cat, current_rel)
-                file_allowed = 1
-            }
-        }
-    }
-    if (!file_allowed) next
-
-    line = $0
-    label = "link"
-    if (index(line, "基于") > 0 || index(line, "based-on") > 0) label = "based-on"
-    else if (index(line, "导致") > 0 || index(line, "leads-to") > 0) label = "leads-to"
-    else if (index(line, "相关") > 0 || index(line, "related") > 0) label = "related"
-
-    s = line
-    while (match(s, /\[\[[^][]+\]\]/)) {
-        tok = substr(s, RSTART + 2, RLENGTH - 4)
-        sub(/\|.*/, "", tok)
-        sub(/#.*/, "", tok)
-        tok = trim(tok)
-        if (tok != "") {
-            edge_count++
-            edge_from[edge_count] = current_rel
-            edge_to_raw[edge_count] = tok
-            edge_label[edge_count] = label
-        }
-        s = substr(s, RSTART + RLENGTH)
-    }
-}
-END {
-    for (i = 1; i <= node_count; i++) {
-        rel = node_order[i]
-        ids[rel] = "n" i
-
-        rel_noext = rel
-        sub(/\.md$/, "", rel_noext)
-        noext_map[rel_noext] = rel
-
-        base = basename_noext(rel_noext)
-        base_count[base]++
-        if (base_count[base] == 1) base_map[base] = rel
-        else base_map[base] = ""
-    }
-
-    print "<!-- AUTO-GENERATED FILE. DO NOT EDIT MANUALLY. -->"
-    print "<!-- Generated by: .src/scripts/generate-user-data-graph.sh -->"
-    print ""
-    print "# RepoFieldbook User Data Graph"
-    print ""
-    print "> Auto-generated by RepoFieldbook hooks or `maintain-project-state.sh`; run the command manually when hooks are unavailable."
-    print ""
-    print "- Root: `" root "`"
-    print "- Categories: maxims, decisions, knowledge, pipelines"
-    print ""
-    print "```mermaid"
-    print "graph LR"
-
-    for (ci = 1; ci <= 5; ci++) {
-        cat = cats[ci]
-        if (!(cat in member_list) || member_list[cat] == "") continue
-
-        print "  subgraph \"" cat_title[cat] "\""
-        n = split(member_list[cat], members, "\n")
-        for (j = 1; j <= n; j++) {
-            rel = members[j]
-            if (rel == "") continue
-            label_txt = rel
-            gsub(/"/, "\\\"", label_txt)
-            print "    " ids[rel] "[\"" label_txt "\"]"
-        }
-        print "  end"
-    }
-
-    resolved = 0
-    unresolved = 0
-    omitted_links = 0
-    for (i = 1; i <= edge_count; i++) {
-        src = edge_from[i]
-        tok = edge_to_raw[i]
-        lbl = edge_label[i]
-
-        if (!(src in ids)) continue
-
-        t = tok
-        if (substr(t, 1, 1) == "/") t = substr(t, 2)
-        sub(/\.md$/, "", t)
-
-        tgt = ""
-        if (t in noext_map) tgt = noext_map[t]
-        else if (index(t, "/") == 0 && base_count[t] == 1) tgt = base_map[t]
-
-        if (tgt != "" && (tgt in ids)) {
-            edge_key = src SUBSEP lbl SUBSEP tgt
-            if (!(edge_key in edge_seen)) {
-                edge_seen[edge_key] = 1
-                edge_unique_count++
-                edge_unique_src[edge_unique_count] = src
-                edge_unique_tgt[edge_unique_count] = tgt
-                edge_unique_lbl[edge_unique_count] = lbl
-            }
-        } else if ((t in omitted_path) || (index(t, "/") == 0 && base_count[t] == 0 && omitted_base_count[t] == 1)) {
-            omitted_key = src SUBSEP tok
-            if (!(omitted_key in omitted_seen)) {
-                omitted_seen[omitted_key] = 1
-                omitted_links++
-            }
-        } else {
-            unresolved_key = src SUBSEP tok
-            if (!(unresolved_key in unresolved_seen)) {
-                unresolved_seen[unresolved_key] = 1
-                unresolved++
-                unresolved_src[unresolved] = src
-                unresolved_tok[unresolved] = tok
-            }
-        }
-    }
-
-    # Simplify inverse semantic duplicates:
-    #   A --based-on--> B and B --leads-to--> A keep only "based-on".
-    for (i = 1; i <= edge_unique_count; i++) {
-        keep_edge[i] = 1
-        if (edge_unique_lbl[i] == "leads-to") {
-            reverse_based_key = edge_unique_tgt[i] SUBSEP "based-on" SUBSEP edge_unique_src[i]
-            if (reverse_based_key in edge_seen) keep_edge[i] = 0
-        }
-    }
-    for (i = 1; i <= edge_unique_count; i++) {
-        if (!keep_edge[i]) continue
-        src = edge_unique_src[i]
-        tgt = edge_unique_tgt[i]
-        lbl = edge_unique_lbl[i]
-        if (lbl == "link") print "  " ids[src] " --> " ids[tgt]
-        else print "  " ids[src] " -->|" lbl "| " ids[tgt]
-        resolved++
-    }
-
-    print "```"
-    print ""
-    print "### Summary"
-    print ""
-    print "- Notes scanned: " node_count
-    print "- Links found: " edge_count
-    print "- Links resolved: " resolved
-    if (omitted_links > 0) print "- Links to omitted short-term items: " omitted_links
-    print "- Links unresolved: " unresolved
-
-    if (unresolved > 0) {
-        print ""
-        print "### Unresolved Links"
-        print ""
-        for (i = 1; i <= unresolved; i++) {
-            print "- `" unresolved_src[i] "` -> `[[" unresolved_tok[i] "]]`"
-        }
-    }
-}
-' - "$@"
-}
-
-if [[ "$OUTPUT" == "-" ]]; then
-    if [[ ${#files[@]} -eq 0 ]]; then
-        run_awk < /dev/null
-    else
-        run_awk "${files[@]}"
-    fi
-else
-    OUTPUT_TMP="$(mktemp "${OUTPUT}.tmp.XXXXXX")"
-    cleanup_graph_tmp() {
-        rm -f "$OUTPUT_TMP"
-    }
-    trap cleanup_graph_tmp EXIT
-    if [[ ${#files[@]} -eq 0 ]]; then
-        run_awk < /dev/null > "$OUTPUT_TMP"
-    else
-        run_awk "${files[@]}" > "$OUTPUT_TMP"
-    fi
-    if [[ -f "$OUTPUT" ]] && cmp -s "$OUTPUT_TMP" "$OUTPUT"; then
-        rm -f "$OUTPUT_TMP"
-    else
-        mv "$OUTPUT_TMP" "$OUTPUT"
-    fi
-    echo "✅ Graph generated: $OUTPUT"
-fi

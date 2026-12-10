@@ -67,7 +67,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[3])
-from note_metadata import parse_date, parse_frontmatter
+from note_metadata import note_paths, parse_date, parse_frontmatter
 
 root = Path(sys.argv[1])
 fmt = sys.argv[2]
@@ -77,7 +77,7 @@ allowed_status = {"draft", "active", "archived"}
 required_keys = ["id", "type", "title", "status", "created", "updated", "tags"]
 id_re = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 pipeline_name_re = re.compile(
-    r"^run-when-[a-z0-9-]+(?:\.migrated\.\d{8}T\d{6}Z\.[a-f0-9]{10}(?:\.\d+)?)?\.md$"
+    r"run-when-[a-z0-9-]+(?:\.migrated\.\d{8}T\d{6}Z\.[a-f0-9]{10}(?:\.\d+)?)?\.md"
 )
 
 
@@ -89,42 +89,8 @@ class Issue:
     message: str
 
 
-def list_markdown_files(base: Path) -> list[Path]:
-    if not base.exists():
-        return []
-    files: list[Path] = []
-    # Scan long-term directories and short-term/ mirror
-    scan_roots = [base]
-    st_dir = base / "short-term"
-    if st_dir.is_dir():
-        scan_roots.append(st_dir)
-    for scan_root in scan_roots:
-        for cat in ["maxims", "decisions", "knowledge", "pipelines"]:
-            cat_dir = scan_root / cat
-            if not cat_dir.exists():
-                continue
-            for p in cat_dir.rglob("*.md"):
-                if p.name.startswith("graph"):
-                    continue
-                if cat == "maxims" and p.name == "custom.md":
-                    # Legacy maxim index; not part of current required model.
-                    continue
-                files.append(p)
-    return sorted(files)
-
-
-def body_without_frontmatter(text: str) -> str:
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return text
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            return "\n".join(lines[i + 1 :])
-    return text
-
-
 issues: list[Issue] = []
-files = list_markdown_files(root)
+files = list(note_paths(root))
 
 if not root.exists():
     issues.append(Issue("MUST_FIX", "FM-000", str(root), "User data root does not exist"))
@@ -134,25 +100,10 @@ for p in files:
     # Strip short-term/ prefix for validation so rules match the target layer
     check_rel = rel[len("short-term/"):] if rel.startswith("short-term/") else rel
 
-    if check_rel.startswith("pipelines/"):
-        if p.name == "review.md":
-            issues.append(
-                Issue(
-                    "MUST_FIX",
-                    "FM-301",
-                    rel,
-                    "Legacy pipeline filename `review.md` is deprecated, must use `run-when-*.md` (recommended: `run-when-reviewing-code.md`)",
-                )
-            )
-        elif not pipeline_name_re.match(p.name):
-            issues.append(
-                Issue(
-                    "MUST_FIX",
-                    "FM-302",
-                    rel,
-                    "Pipeline filename must match `run-when-*.md` so the trigger scenario is clear from the name",
-                )
-            )
+    if check_rel == "maxims/custom.md":  # 已有项目的手写索引没有条目元数据。
+        continue
+    if check_rel.startswith("pipelines/") and not pipeline_name_re.fullmatch(p.name):
+        issues.append(Issue("MUST_FIX", "FM-302", rel, "Use run-when-<scenario>.md for a pipeline"))
 
     text = p.read_text(encoding="utf-8", errors="replace")
     fm, parse_errors, fm_state = parse_frontmatter(text.splitlines())
@@ -191,46 +142,6 @@ for p in files:
     v_tags = fm.get("tags")
     if v_tags is not None and not isinstance(v_tags, list):
         issues.append(Issue("MUST_FIX", "FM-205", rel, "Invalid tags (must be an array, e.g. [repo-fieldbook, maxim])"))
-
-    if check_rel.startswith("decisions/"):
-        body = body_without_frontmatter(text)
-        if not re.search(r"^\s*##\s*(?:探索减负|Exploration Reduction)\s*$", body, flags=re.MULTILINE):
-            issues.append(
-                Issue(
-                    "SHOULD_FIX",
-                    "FM-401",
-                    rel,
-                    "Decision should contain an `## Exploration Reduction` section",
-                )
-            )
-        else:
-            if "下次可以少问什么" not in body and "What to ask less" not in body:
-                issues.append(
-                    Issue(
-                        "SHOULD_FIX",
-                        "FM-402",
-                        rel,
-                        "Exploration Reduction section missing 'What to ask less' entry",
-                    )
-                )
-            if "下次可以少查什么" not in body and "What to look up less" not in body:
-                issues.append(
-                    Issue(
-                        "SHOULD_FIX",
-                        "FM-403",
-                        rel,
-                        "Exploration Reduction section missing 'What to look up less' entry",
-                    )
-                )
-            if "失效条件" not in body and "Invalidation condition" not in body:
-                issues.append(
-                    Issue(
-                        "SHOULD_FIX",
-                        "FM-404",
-                        rel,
-                        "Exploration Reduction section missing 'Invalidation condition' entry",
-                    )
-                )
 
 must_fix = [x for x in issues if x.level == "MUST_FIX"]
 should_fix = [x for x in issues if x.level == "SHOULD_FIX"]

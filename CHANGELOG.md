@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed in 3.1.0
+
+- Route recall, capture and requested maintenance through a shorter Skill. Check prior experience when symptoms recur or evidence overturns an assumption. Search ignored drafts directly and qualify outdated findings.
+- Start new projects empty. Keep existing notes and Git rules. Stop grading optional examples as required project policies.
+- Treat seven days as a review reminder. Keep exact paths and links to older drafts visible. Report ambiguous references instead of guessing their target.
+- Scan the same originals for metadata, graph and reminders. Generate the graph once per Doctor check. Keep local paths out of generated project summaries and project-controlled version strings out of Hook context.
+
 ### Changed in 3.0.0
 
 - Package a single Codex Skill for read-only recall, requested maintenance, and opt-in factual capture. Recall answers cite original project notes and current evidence.

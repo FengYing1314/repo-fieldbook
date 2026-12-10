@@ -101,7 +101,6 @@ def load_schema(schema_file: Path) -> dict[str, Any]:
 
     required_top = {
         "required_dirs",
-        "critical_files",
         "doctor",
     }
     missing = sorted(k for k in required_top if k not in schema)
@@ -119,14 +118,11 @@ def classify_state(
     *,
     has_missing_root: bool,
     has_missing_directories: bool,
-    has_missing_critical_files: bool,
     must_fix_count: int,
 ) -> str:
     # Explicit state machine for project data lifecycle.
     if has_missing_root or has_missing_directories:
         return "EMPTY"
-    if has_missing_critical_files:
-        return "SEEDED"
     if must_fix_count == 0:
         return "ALIGNED"
     return "DRIFTED"

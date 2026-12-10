@@ -1,17 +1,15 @@
-# Tool Boundaries
+# Requested maintenance
 
-| Tool | When to use it | Write scope |
-|---|---|---|
-| [`init`](../tools/init.md) | Set up a project's data directory | Missing defaults and initial derived state |
-| [`doctor`](../tools/doctor.md) | Check project data and Codex instruction routes | Derived reports and state for the selected project |
-| [`self-improve`](../tools/self-improve.md) | Capture verified facts under an enabled policy or handle requested memory edits | New drafts for automatic capture, requested scope for manual edits |
-| [`refine`](../tools/refine.md) | Triage, merge, promote, or remove memory on request | Requested scope, with new entries from consolidation placed in short-term |
-| [`sync-instructions`](../tools/sync-instructions.md) | Link project pipelines from Codex instructions | Managed block in the active root `AGENTS.md` or `AGENTS.override.md` |
+For inspection or advice, read existing files only. Doctor writes reports. A request to view the graph only needs the existing `.state/repo-fieldbook-user-data-graph.md`.
 
-## Common redirects
+For writes, verify the owning checkout and unredirected data directory. Explicit project instructions and the user's request determine the permitted scope. Select the relevant operation:
 
-| User request | Correct tool |
+| Request | Effect |
 |---|---|
-| "How do I install or update RepoFieldbook?" | Use the [Codex installation instructions](../../README.md#install-in-codex) |
-| "Inspect this project's memory without changes" | Examine existing files and report observed issues. Doctor writes derived reports and state |
-| "Show the knowledge graph" | Read `.state/repo-fieldbook-user-data-graph.md` in the verified project data directory when it exists |
+| [Init](../tools/init.md) | Create missing directories and derived state |
+| [Doctor](../tools/doctor.md) | Check structure, links and integration, write local reports and state |
+| [Record or update](../tools/self-improve.md#requested-edits) | Save the specified knowledge within scope |
+| [Refine](../tools/refine.md) | Review, consolidate or promote the requested entries |
+| [Sync instructions](../tools/sync-instructions.md) | Update the managed project instruction block |
+
+For installation and updates use the [Codex plugin manager](../../README.md#install-in-codex).

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -108,19 +110,48 @@ def parse_date(value: object) -> dt.date | None:
         return None
 
 
+CATEGORIES = ("maxims", "decisions", "knowledge", "pipelines")
+
+
+def _directory(path: Path) -> bool:
+    try:
+        return stat.S_ISDIR(path.lstat().st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def note_paths(data_root: Path, *, drafts_only: bool = False) -> Iterator[Path]:
+    """目录、图谱和提醒统一识别原文，跳过附件、派生文件和链接。"""
+    if not _directory(data_root):
+        return
+    draft_root = data_root / "short-term"
+    for layer in ((draft_root,) if drafts_only else (data_root, draft_root)):
+        if not _directory(layer):
+            continue
+        for category in CATEGORIES:
+            base = layer / category
+            if not _directory(base):
+                continue
+            for folder, children, files in os.walk(base, onerror=_raise_scan_error):
+                parent = Path(folder)
+                if category == "knowledge" and parent.parent == base and "source" in children:
+                    children.remove("source")
+                children.sort()
+                for name in sorted(files):
+                    path = parent / name
+                    if name.endswith(".md") and stat.S_ISREG(path.lstat().st_mode):
+                        yield path
+
+
+def _raise_scan_error(error: OSError) -> None:
+    raise error
+
+
 def short_term_dates(data_root: Path) -> Iterator[tuple[Path, dt.date]]:
     """读取有可用创建日期且未标记为 seed 的短期条目。"""
-    short_term = data_root / "short-term"
-    if short_term.is_symlink():
-        return
-    for path in sorted(short_term.rglob("*.md")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            with path.open(encoding="utf-8", errors="replace") as stream:
-                metadata, _, _ = parse_frontmatter(stream)
-        except OSError:
-            continue
+    for path in note_paths(data_root, drafts_only=True):
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            metadata, _, _ = parse_frontmatter(stream)
         if metadata is None:
             continue
         tags = metadata.get("tags")

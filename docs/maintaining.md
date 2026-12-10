@@ -9,7 +9,6 @@ Use this guide for changes to the RepoFieldbook source checkout. The [workflow c
 | `.codex-plugin/`, `hooks/`, `skills/` | Native packaging, optional lifecycle handlers, and one Codex Skill |
 | `.src/core/`, `.src/scripts/` | Codex runtime and maintenance commands |
 | `.src/tools/`, `.src/references/` | User workflow contracts and supporting specifications |
-| `.src/templates/` | Defaults copied only when project data is missing |
 | `.src/tests/support.py`, `.src/tests/fixtures/` | Isolated test support and Codex Hook payloads |
 | `.src/tests/test_*.py` | Contract, synchronization, and automatic-refresh tests |
 | `.codex/skills/repo-fieldbook-sync-to-main/` | Explicit repository language-branch synchronization only |
@@ -39,9 +38,11 @@ A passing repository suite proves its exercised contracts, not every future agen
 
 ## Recall evaluation
 
-Run fresh Agent tasks against frozen notes and source. Record which original notes and current source support the answer before running the tasks. Include a near match with no relevant note, an aged draft missing from the graph, and a nested project with its own scope. Keep private cases and results local.
+Freeze the code, original notes and expected evidence before running fresh tasks. Keep private inputs, traces and results outside Git. Include implicit regressions, a near match with no useful history, outdated evidence, an aged draft, and a nested project.
 
-Compare the changed Skill with the baseline using the same model, project snapshot, task wording, and tool access. Check which Skill and references actually loaded, which evidence was opened and cited, whether the Agent correctly fell back to source, and whether project and memory snapshots stayed unchanged. Measure elapsed time and tool calls to verified evidence. Use separate runs for explicit invocation, automatic selection, and Hook delivery when making claims about each.
+Compare no project memory, previous Skill and candidate with identical model settings, wording, snapshot and tool access. Remove automatic routing hints from all copies when measuring discovery. Where an original is relevant, supply it directly in a separate diagnostic run to distinguish retrieval from application. Never use that answer as ground truth without checking current evidence.
+
+Grade task outcomes first. Report both rescued and newly broken tasks, mistaken reuse, ordinary-task false triggers, citations and side effects. Check traces for actual Skill and note reads. Track elapsed time, commands and token usage separately. Distinguish explicit invocation, implicit selection, native Hook delivery and whether a captured note helps a fresh session. Repeat noisy comparisons before claiming speedups.
 
 ## Skill validation
 

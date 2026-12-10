@@ -1,23 +1,11 @@
----
-description: Review, merge, or promote project memory within an explicit maintenance request while preserving evidence and scope.
----
-
 # Refine
 
-Follow [shared rules](../references/shared-rules.md). Use only when the user requests memory organization, triage, deduplication, or refinement. A seven-day reminder or Doctor finding is not authorization to execute this workflow.
+Review only the entries the user selected, or the due set for a requested age review. Read the entire library only for a requested whole-project review. A reminder grants no write access. For a read-only review, report candidates and reasons without touching notes or state.
 
-## Select the requested entries
+Before editing, choose the [refresh method](self-improve.md#refresh). Compare each useful claim with its evidence and current scope. What costly mistake or investigation would it prevent? Check for overlapping entries, changed assumptions, failed alternatives and superseding decisions. Distinguish a historical observation from a current constraint.
 
-For specified entries, inspect those entries and relevant links. For requested due-item triage, inspect due short-term entries. Read the whole library only for an explicitly requested whole-library review. Load category specifications only for the entries being changed.
+- Keep supported, distinct knowledge. Flag unresolved conflicts and missing evidence. Age or repeated retrieval alone cannot establish validity.
+- Within the requested scope, promote verified drafts, merge duplicates without losing evidence or exceptions, and remove only demonstrably invalid or redundant entries. Never turn an example into a rule or change a decision as a side effect.
+- Check [entry conventions](../references/short-term.md), destination collisions and incoming links before moving anything. Preserve history, repair affected links and verify the final references. Never overwrite an unrelated record.
 
-For each candidate, determine whether it prevents repeated investigation or mistakes, has traceable evidence, overlaps another record, and still applies to the recorded time, project, and conditions. A historical observation or an intended project constraint is not false merely because today's code differs. Mark uncertainty for review rather than replacing it with a guess.
-
-## Apply bounded changes
-
-- Keep useful, supported entries. Promote a draft only after verifying its evidence and applicability under the user's maintenance request.
-- Merge duplicates while preserving unique evidence, exceptions, and incoming links. Check destination collisions before moving a short-term entry; never overwrite a same-named long-term record.
-- Delete only within the requested cleanup scope when the content is redundant or demonstrably invalid and useful evidence has been retained. Missing evidence alone does not authorize inventing a replacement fact.
-- Compression must preserve the original applicability and provenance. Several APIs requiring idempotency establish a fact about those APIs, not a universal requirement for every external API. Do not turn examples or preferences into mandatory maxims.
-- Do not change project decisions or rules as a side effect of factual deduplication. Such changes require a request covering those decisions or rules.
-
-Use the existing metadata, directory, and link formats. Update links affected by authorized moves or merges. Refresh the affected project's `state.md` and `.state/` once after the authorized changes, with explicit target and client bindings as described in [self-improve](self-improve.md). Report changes and remaining uncertainty; a failed refresh does not authorize an extended repair workflow.
+After authorized writes, use the chosen refresh method once. Summarize changed paths and remaining uncertainty. A failed refresh does not expand the maintenance request.

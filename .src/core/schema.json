@@ -2,25 +2,6 @@
   "schema_version": 2,
   "required_dirs": ["maxims", "decisions", "knowledge", "pipelines"],
   "optional_dirs": ["short-term"],
-  "short_term": { "default_ttl_days": 7 },
-  "critical_files": [
-    {
-      "target": "pipelines/run-when-reviewing-code.md",
-      "template": ".src/templates/pipelines/run-when-reviewing-code.md"
-    },
-    {
-      "target": "pipelines/run-when-committing.md",
-      "template": ".src/templates/pipelines/run-when-committing.md"
-    },
-    {
-      "target": "pipelines/run-when-refactoring.md",
-      "template": ".src/templates/pipelines/run-when-refactoring.md"
-    },
-    {
-      "target": "knowledge/taste-review/content.md",
-      "template": ".src/templates/knowledge/taste-review/content.md"
-    }
-  ],
   "instructions": {
     "start_marker": "<!-- repo-fieldbook:instructions:start -->",
     "end_marker": "<!-- repo-fieldbook:instructions:end -->"
@@ -30,8 +11,7 @@
       "init_categories": [
         "missing_root",
         "missing_directory",
-        "missing_state_file",
-        "missing_seed_file"
+        "missing_state_file"
       ],
       "sync_instructions_categories": [
         "missing_instruction_file",

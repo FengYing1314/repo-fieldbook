@@ -90,8 +90,25 @@ class CustomDataRootTests(RepoFieldbookTestCase):
                         self.assertIn("Refused lifecycle write", result.stderr)
                         self.assertEqual(tree_snapshot(self.case_root), before)
 
-    def test_init_rejects_redirected_seed_paths_before_writing(self) -> None:
-        for relative_path in ("knowledge", "knowledge/taste-review"):
+    def test_selected_store_refresh_preflights_all_outputs(self) -> None:
+        for relative in ("state.md", ".state/.maintain.lock", ".state/.gitignore",
+                         ".state/repo-fieldbook-user-data-graph.md"):
+            with self.subTest(path=relative):
+                store = self.project / ("store-" + relative.replace("/", "-"))
+                target = store / relative
+                target.parent.mkdir(parents=True)
+                outside = self.case_root / "protected"
+                write_text(outside, "outside\n")
+                target.symlink_to(outside)
+                before = tree_snapshot(self.case_root)
+                result = self.run_script("maintain-project-state.sh", "--event", "self-improve",
+                                         extra_env={"REPO_FIELDBOOK_DATA_ROOT": str(store)}, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Refused lifecycle write", result.stderr)
+                self.assertEqual(tree_snapshot(self.case_root), before)
+
+    def test_init_rejects_redirected_category_paths_before_writing(self) -> None:
+        for relative_path in ("knowledge", "short-term/knowledge"):
             with self.subTest(path=relative_path):
                 outer_name = relative_path.replace("/", "-")
                 project = self.project / outer_name

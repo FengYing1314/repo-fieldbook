@@ -121,6 +121,12 @@ class CodexHookTests(RepoFieldbookTestCase):
         changed = hook_runtime.session_semantics(self.project, "1.5.0")
         self.assertIn("stale for version 1.5.0", changed.additional_context)
 
+    def test_project_marker_cannot_supply_hook_instructions(self) -> None:
+        self.marker(checked="old\nPROJECT-CONTROLLED-CONTEXT")
+        output = self.hook("session-start", self.fixture("codex-session-start.json")).stdout
+        self.assertIn("stale", output)
+        self.assertNotIn("PROJECT-CONTROLLED-CONTEXT", output)
+
     def test_native_session_and_subagent_deliver_advisory_context_without_writes(self) -> None:
         before = tree_snapshot(self.project)
         for event, native_name in (("session-start", "SessionStart"), ("subagent-start", "SubagentStart")):
@@ -243,7 +249,7 @@ class CodexHookTests(RepoFieldbookTestCase):
 
 class InstructionSyncTests(RepoFieldbookTestCase):
     def test_malformed_second_target_prevents_all_writes(self) -> None:
-        self.init()
+        self.init_with_routes()
         start = repo_fieldbook_core.INSTRUCTION_START
         end = repo_fieldbook_core.INSTRUCTION_END
         malformed = [start, end, end + "\n" + start,
@@ -263,7 +269,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
                 self.assertEqual(tree_snapshot(self.project), before)
 
     def test_region_bytes_newlines_eof_and_repeat_are_preserved(self) -> None:
-        self.init()
+        self.init_with_routes()
         target = self.project / "AGENTS.md"
         for newline in (b"\n", b"\r\n"):
             for trailing in (b"", newline):
@@ -287,7 +293,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertFalse(target.read_bytes().endswith(b"\n"))
 
     def test_append_preserves_existing_bytes_and_eof(self) -> None:
-        self.init()
+        self.init_with_routes()
         target = self.project / "AGENTS.md"
         for original in (b"", b"USER", b"USER\n", b"USER\r\n"):
             target.write_bytes(original)
@@ -297,7 +303,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
             self.assertEqual(result.endswith(b"\n"), not original or original.endswith(b"\n"))
 
     def test_invalid_file_targets_fail_before_writing(self) -> None:
-        self.init()
+        self.init_with_routes()
         first = self.project / "AGENTS.md"
         write_text(first, "USER\n")
         directory = self.project / "directory/AGENTS.md"
@@ -315,7 +321,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
             self.assertEqual(tree_snapshot(self.project), before)
 
     def test_changed_target_is_not_overwritten_after_preflight(self) -> None:
-        self.init()
+        self.init_with_routes()
         first, second = self.project / "one/AGENTS.md", self.project / "two/AGENTS.md"
         write_text(first, "ONE\n")
         write_text(second, "TWO\n")
@@ -334,7 +340,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertEqual(second.read_text(), "USER EDIT\n")
 
     def test_write_failure_reports_partial_progress(self) -> None:
-        self.init()
+        self.init_with_routes()
         first, second = self.project / "one/AGENTS.md", self.project / "two/AGENTS.md"
         write_text(first, "ONE\n")
         write_text(second, "TWO\n")
@@ -351,7 +357,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertEqual(second.read_text(), "TWO\n")
 
     def test_existing_routes_match_doctor_without_copying_pipeline_content(self) -> None:
-        self.init()
+        self.init_with_routes()
         pipeline_dir = self.project / ".repo-fieldbook" / "pipelines"
         for count in (3, 2, 1, 0):
             present = list(pipeline_dir.glob("run-when-*.md"))
@@ -375,7 +381,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
             self.assertFalse(any(item["id"] in {"STR-702", "STR-703"} for item in findings))
 
     def test_default_codex_target_preserves_other_client_file_mode_and_mtime(self) -> None:
-        self.init()
+        self.init_with_routes()
         agents = self.project / "AGENTS.md"
         claude = self.project / "CLAUDE.md"
         write_text(agents, "# Existing Codex guidance\n")
@@ -400,7 +406,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertFalse((self.home / ".claude").exists())
 
     def test_empty_existing_target_keeps_mode(self) -> None:
-        self.init()
+        self.init_with_routes()
         agents = self.project / "AGENTS.md"
         write_text(agents, "")
         agents.chmod(0o640)
@@ -430,7 +436,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
 
 class DoctorIsolationTests(RepoFieldbookTestCase):
     def test_doctor_and_sync_use_the_active_root_override(self) -> None:
-        self.init()
+        self.init_with_routes()
         base = self.project / "AGENTS.md"
         override = self.project / "AGENTS.override.md"
         write_text(base, "# Base guidance\n")
@@ -443,7 +449,7 @@ class DoctorIsolationTests(RepoFieldbookTestCase):
         self.assertEqual(result.returncode, 0)
 
     def test_codex_checks_only_agents_and_require_integration_changes_severity(self) -> None:
-        self.init()
+        self.init_with_routes()
         default = self.run_script(
             "run-doctor.sh",
             "--strict",
@@ -483,20 +489,22 @@ class DoctorIsolationTests(RepoFieldbookTestCase):
         self.assertFalse((self.home / ".claude").exists())
 
 
-    def test_customized_seed_is_not_doctor_damage(self) -> None:
+    def test_empty_init_has_no_policy_and_preserves_project_notes(self) -> None:
         self.init()
-        seed = self.project / ".repo-fieldbook" / "pipelines" / "run-when-committing.md"
-        seed.write_text(seed.read_text(encoding="utf-8") + "\nProject-specific rule.\n", encoding="utf-8")
-        self.run_script(
-            "run-doctor.sh",
-            "--skip-maintain-state",
-        )
-        scan = json.loads(
-            (self.project / ".repo-fieldbook" / ".state" / "repo-fieldbook-structure-scan.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertFalse(any(item["id"] == "STR-202" for item in scan["findings"]))
+        data = self.project / ".repo-fieldbook"
+        for layer in (data, data / "short-term"):
+            for name in ("knowledge", "decisions", "maxims", "pipelines"):
+                self.assertEqual(list((layer / name).iterdir()), [])
+        self.run_script("run-doctor.sh", "--strict", "--require-integration")
+        summary = json.loads((data / ".state/repo-fieldbook-doctor-summary.json").read_text())
+        self.assertEqual(summary["status"], "PASS")
+        self.assertEqual(summary["next_step"], "none")
+        self.assertFalse((self.project / "AGENTS.md").exists())
+        note = data / "pipelines/run-when-committing.md"
+        write_text(note, "Project-specific rule.\n")
+        before = tree_snapshot(note.parent)
+        self.init()
+        self.assertEqual(tree_snapshot(note.parent), before)
 
 
 class ConcurrentStateTests(RepoFieldbookTestCase):

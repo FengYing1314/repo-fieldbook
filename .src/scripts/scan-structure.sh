@@ -153,15 +153,6 @@ except Exception as exc:  # noqa: BLE001
 
 required_dirs = [str(x) for x in schema.get("required_dirs", [])]
 optional_dirs = [str(x) for x in schema.get("optional_dirs", [])]
-critical_files = []
-for item in schema.get("critical_files", []):
-    if not isinstance(item, dict):
-        continue
-    target = item.get("target")
-    template = item.get("template")
-    if not isinstance(target, str) or not isinstance(template, str):
-        continue
-    critical_files.append((root / target, skill_root / template))
 
 skill_file = skill_root / "skills" / "repo-fieldbook" / "SKILL.md"
 instructions_cfg = schema.get("instructions") if isinstance(schema.get("instructions"), dict) else {}
@@ -215,7 +206,7 @@ if not skill_file.is_file():
     )
 elif core_module.load_skill_description(skill_file) is None:
     add_finding(
-        "STR-901", "MUST_FIX", "scanner_template_missing", skill_file,
+        "STR-901", "MUST_FIX", "missing_skill_description", skill_file,
         "Plugin skill description is missing or invalid.",
         "Fix the plugin installation or update to a complete version, then retry.",
     )
@@ -246,23 +237,6 @@ for d in optional_dirs:
             "Run init if the project needs this optional directory.",
         )
 
-for target, template in critical_files:
-    if not target.is_file():
-        add_finding(
-            "STR-201", "SHOULD_FIX", "missing_seed_file", target,
-            "Default seed file is missing.",
-            "Run init to add missing defaults and preserve customized files.",
-        )
-        continue
-    if not template.is_file():
-        add_finding(
-            "STR-901", "MUST_FIX", "scanner_template_missing", template,
-            "Template required for scanning is missing, cannot complete verification: Critical file template missing, cannot verify critical file alignment",
-            "Fix the skill installation or update to a complete version, then retry.",
-        )
-        continue
-    # Seed files become project-owned after creation. Customized content is not
-    # drift and must never be graded as damage.
 
 def scan_instruction_file(expected_routes: list[str]) -> Path | None:
     try:
@@ -331,15 +305,12 @@ status = "aligned" if must_fix == 0 else "drift"
 state = core_module.classify_state(
     has_missing_root=any(f.finding_id == "STR-001" for f in findings),
     has_missing_directories=any(f.finding_id == "STR-002" for f in findings),
-    has_missing_critical_files=any(f.finding_id == "STR-201" for f in findings),
     must_fix_count=must_fix,
 )
 
 flags = {
     "has_missing_root": any(f.finding_id == "STR-001" for f in findings),
     "has_missing_directories": any(f.finding_id == "STR-002" for f in findings),
-    "has_missing_critical_files": any(f.finding_id == "STR-201" for f in findings),
-    "has_critical_file_drift": any(f.finding_id == "STR-202" for f in findings),
     "has_state_inline_graph": any(f.finding_id == "STR-601" for f in findings),
     "has_missing_instruction_file": any(f.finding_id == "STR-701" for f in findings),
     "has_instruction_block_malformed": any(f.finding_id == "STR-702" for f in findings),

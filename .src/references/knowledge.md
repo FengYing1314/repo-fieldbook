@@ -1,71 +1,35 @@
----
-id: knowledge-readme
-type: knowledge
-title: Knowledge Specification
-status: active
-created: 2026-02-28
-updated: 2026-03-06
-tags: [repo-fieldbook, knowledge, spec]
----
-
 # Knowledge
 
-`knowledge` only carries IS: system facts, external references, verifiable behavior.
+Record one verifiable observation per `knowledge/<topic>/content.md`. Automatic capture always uses the `short-term/` layer. Make the symptom searchable in the user's language and include a stable technical identifier. Prefer a discriminating check over a file list.
 
-## When to write knowledge
-
-When a piece of information, if not written down, will repeatedly slow down execution:
-
-- Having to re-search documentation every time
-- Having to guess boundaries from code every time
-- Model training data is outdated
-- A process depends on scattered external standards
-
-If it is "how we decided to do it," write it in `decisions/`.
-If it is "must be done this way," write it in `maxims/`.
-
-## Storage location
-
-```text
-<project>/.repo-fieldbook/knowledge/{name}/
-├── content.md
-└── source/        # optional
-```
-
-During initialization, the system seeds default entries from `.src/templates/knowledge/`.
-Once placed in `knowledge/`, it becomes user-side maintainable data.
-
-## Recommended format
+Example of a draft, with fictional evidence:
 
 ```markdown
-# {Knowledge title}
-
-## Source
-[Original link, code path, or conversation source]
+---
+id: worker-retry-duplicate
+type: knowledge
+title: A timeout can deliver the same import twice
+status: draft
+created: 2026-01-20
+updated: 2026-01-20
+tags: [import, retry]
+---
 
 ## Summary
-[One sentence explaining what exploration friction it resolves]
+A timeout after commit can repeat the import even with a single worker.
+
+## Source
+Worker.commit in src/worker.py and test_retry_after_commit in tests/test_worker.py at abc1234.
 
 ## Content
-[Body]
+The retry reused the request ID. Reducing concurrency still reproduced the duplicate.
+The regression test drops the acknowledgement after commit and expects one row for that ID.
 
 ## When to Use
-[In what scenarios to read it first]
+Investigating duplicate rows after a lost response on the queued import path.
 
-## Context Links (recommended)
-- Based on: [[prerequisite knowledge or decision]]
-- Leads to: [[affected decision or process]]
-- Related: [[related topic]]
+## Invalidation Conditions
+Recheck after changing request IDs, retry ownership or transaction boundaries.
 ```
 
-## Exploratory knowledge suggestions
-
-If this knowledge entry is primarily for quickly locating problems, try to include:
-
-- State transitions
-- Symptom -> root cause -> localization
-- Boundaries and ownership
-- Anti-patterns
-- Verification signals
-
-Do not turn `knowledge` into an opinion collection. It must be verifiable or traceable.
+Use actual dates and project-relative evidence. Distinguish what was observed from its suspected cause. Include a rejected alternative only if tested. If another record matters, link its original file, for example `[[knowledge/worker-retry-duplicate/content]]` when unique, or a relative Markdown link for an ambiguous target. Optional attachments belong in `source/`.

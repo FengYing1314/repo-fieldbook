@@ -210,17 +210,23 @@ def session_semantics(
         )
 
     if checked_version != skill_version:
-        recorded = checked_version or "none"
         return HookSemantics(
             event="session-start",
             additional_context=(
-                f"[RepoFieldbook] Health check is stale for version {skill_version} (recorded: {recorded}). "
+                f"[RepoFieldbook] Health check is stale for version {skill_version}. "
                 "Continue the current task and consult notes when relevant. Run Doctor only within authorized maintenance."
             ),
             system_message="RepoFieldbook health check record is stale.",
         )
 
-    total, due = count_due_short_term(data_root, today=today)
+    try:
+        total, due = count_due_short_term(data_root, today=today)
+    except OSError:
+        return HookSemantics(
+            event="session-start",
+            system_message="RepoFieldbook could not check all drafts.",
+            additional_context="[RepoFieldbook] Draft check incomplete. Continue the current task.",
+        )
     if due == 0:
         return None
     return HookSemantics(
@@ -237,8 +243,8 @@ def subagent_semantics(project_root: Path) -> Optional[HookSemantics]:
     if not project_data_root_path(project_root).is_dir():
         return None
     context = (
-        "[RepoFieldbook] When prior project knowledge can narrow the task, use the RepoFieldbook Skill's read-only recall workflow. "
-        f"Verify and cite original notes in the owning project's data directory, usually {DATA_DIRECTORY}/, alongside current evidence."
+        "[RepoFieldbook] Use read-only recall for relevant history or recurring failures. "
+        f"Check the owning project's {DATA_DIRECTORY}/ originals against current evidence."
     )
     return HookSemantics(event="subagent-start", additional_context=context)
 

@@ -15,7 +15,7 @@ Options:
   --root <path>             Scan root. Default: current user data root
   --state-dir <path>        Runtime state dir. Default: REPO_FIELDBOOK_STATE_ROOT or <root>/.state
   --require-integration     Treat missing AGENTS.md integration as MUST_FIX
-  --skip-maintain-state     Skip maintain-project-state after report generation
+  --skip-maintain-state     Generate the graph and report without updating state.md
   --strict                  Exit 3 when final status is FAIL
   -h, --help                Show help
 USAGE
@@ -81,7 +81,8 @@ GRAPH_OUTPUT="$STATE_DIR/repo-fieldbook-user-data-graph.md"
 SKILL_ROOT="$(skill_root_from_script "$SCRIPT_DIR")"
 MAINTAIN_SCRIPT="$SCRIPT_DIR/maintain-project-state.sh"
 OUTPUTS=("$REPORT" "$SUMMARY_JSON" "$SCAN_OUTPUT" "$FRONTMATTER_OUTPUT" "$GRAPH_OUTPUT")
-if [[ "$SKIP_MAINTAIN_STATE" -eq 0 && -x "$MAINTAIN_SCRIPT" ]]; then
+if [[ "$SKIP_MAINTAIN_STATE" -eq 0 ]]; then
+  [[ -x "$MAINTAIN_SCRIPT" ]] || { echo "Missing executable: $MAINTAIN_SCRIPT" >&2; exit 1; }
   OUTPUTS+=("$ROOT/state.md" "$STATE_DIR/.maintain.lock"
     --directories "$ROOT"/{maxims,decisions,knowledge,pipelines} "$ROOT"/short-term/{maxims,decisions,knowledge,pipelines})
 fi
@@ -106,7 +107,11 @@ if [[ "$REQUIRE_INTEGRATION" -eq 1 ]]; then
 fi
 bash "$SCAN_SCRIPT" "${SCAN_ARGS[@]}"
 bash "$FRONTMATTER_SCRIPT" --root "$ROOT" --format json > "$FRONTMATTER_OUTPUT"
-bash "$GRAPH_SCRIPT" --root "$ROOT" --output "$GRAPH_OUTPUT" >/dev/null
+if [[ "$SKIP_MAINTAIN_STATE" -eq 1 ]]; then
+  bash "$GRAPH_SCRIPT" --root "$ROOT" --output "$GRAPH_OUTPUT" >/dev/null
+else
+  bash "$MAINTAIN_SCRIPT" --event doctor >/dev/null
+fi
 
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
@@ -120,8 +125,8 @@ SUMMARY_SHOULD_FIX="$(json_get_value "$SUMMARY_JSON" "should_fix" "0")"
 SUMMARY_INFO="$(json_get_value "$SUMMARY_JSON" "info" "0")"
 SUMMARY_NEXT="$(json_get_value "$SUMMARY_JSON" "next_step" "none")"
 
-if [[ "$SKIP_MAINTAIN_STATE" -eq 0 && -x "$MAINTAIN_SCRIPT" ]]; then
-  bash "$MAINTAIN_SCRIPT" --event doctor --note "doctor summary: status=$SUMMARY_STATUS, must_fix=$SUMMARY_MUST_FIX, should_fix=$SUMMARY_SHOULD_FIX, info=$SUMMARY_INFO, next=$SUMMARY_NEXT" >/dev/null || true
+if [[ "$SUMMARY_STATUS" != "FAIL" ]]; then
+  bash "$SCRIPT_DIR/repo-fieldbook-session-marker.sh" --event doctor
 fi
 
 echo "✅ Doctor completed"
@@ -132,11 +137,6 @@ echo "  - should_fix: $SUMMARY_SHOULD_FIX"
 echo "  - info: $SUMMARY_INFO"
 echo "  - report: $REPORT"
 echo "  - summary: $SUMMARY_JSON"
-
-MARKER_SCRIPT="$SCRIPT_DIR/repo-fieldbook-session-marker.sh"
-if [[ "$SUMMARY_STATUS" != "FAIL" && -f "$MARKER_SCRIPT" ]]; then
-  bash "$MARKER_SCRIPT" --event doctor || true
-fi
 
 if [[ "$STRICT_MODE" -eq 1 && "$SUMMARY_STATUS" == "FAIL" ]]; then
   exit 3

@@ -81,7 +81,8 @@ class AutomaticRefreshBoundaryTests(RepoFieldbookTestCase):
         self.assertEqual(result.stdout, "", result.stdout)
         self.assertEqual(tree_snapshot(other), other_before)
         self.assertTrue((actual_data / "state.md").is_file())
-        self.assertIn(str(actual), (actual_data / "state.md").read_text())
+        self.assertNotIn(str(actual), (actual_data / "state.md").read_text())
+        self.assertIn("User Data: `.repo-fieldbook/`", (actual_data / "state.md").read_text())
         self.assertTrue((actual_data / ".state/repo-fieldbook-user-data-graph.md").is_file())
         self.assertFalse((actual_data / "decisions").exists())
 

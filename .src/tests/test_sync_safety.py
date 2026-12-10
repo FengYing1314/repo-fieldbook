@@ -10,7 +10,7 @@ from support import RepoFieldbookTestCase, repo_fieldbook_core, tree_snapshot, w
 class SyncSafetyTests(RepoFieldbookTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.init()
+        self.init_with_routes()
         self.data_root = self.project / ".repo-fieldbook"
 
     def deny_directory_write(self, directory):

@@ -5,12 +5,12 @@ Project memory and reusable workflows for Codex.
 [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?color=ffcb47&labelColor=black&style=flat-square)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
 [![License](https://img.shields.io/badge/license-MIT-white?labelColor=black&style=flat-square)](LICENSE)
 
-RepoFieldbook keeps memory in each project's `.repo-fieldbook/` directory. One Codex Skill handles past decisions and fixes, requested maintenance, and opt-in factual capture. For a historical question, it looks up the original note and checks the current evidence. A question about current code can go directly to the source.
+RepoFieldbook keeps memory in each project's `.repo-fieldbook/` directory. One Skill checks past decisions, recurring failures and hidden constraints against current evidence. It can reconsider history when a promising explanation fails mid-task. Ordinary code questions go directly to source.
 
 ## Use RepoFieldbook
 
 - Ask about a prior decision, fix, or project workflow in natural language. Use `$repo-fieldbook` for explicit recall or maintenance.
-- Ask for `$repo-fieldbook init` to seed a new project, or `$repo-fieldbook doctor` to check an existing project and write its derived report.
+- Ask for `$repo-fieldbook init` to create an empty project store, or `$repo-fieldbook doctor` to check an existing project and write its derived report.
 - Use the [maintenance workflows](.src/references/tool-boundaries.md) for initialization, diagnosis, refinement, capture, and synchronizing `AGENTS.md`.
 
 | Directory | What it stores |
@@ -21,7 +21,7 @@ RepoFieldbook keeps memory in each project's `.repo-fieldbook/` directory. One C
 | `pipelines/` | Repeatable task procedures |
 | `short-term/` | Drafts awaiting review in the same four categories |
 
-Project-owned Markdown and links are the memory. The [generated graph](docs/graph-overview.png) and `state.md` can help locate a note. When a note informs an answer, cite it with current evidence. See the [recall workflow](.src/references/recall-workflow.md).
+Project-owned Markdown and links are the memory. The generated graph and `state.md` can help locate a note. When a note informs an answer, cite it with current evidence. See the [recall workflow](.src/references/recall-workflow.md).
 
 ## Install in Codex
 
@@ -65,7 +65,11 @@ After updating the registered checkout, reinstall from the same marketplace and 
 
 ## Project maintenance
 
-Automatic factual capture requires explicit project opt-in and verified work that established a reusable fact. It creates a fresh draft in `short-term/knowledge/` with source, scope, and invalidation conditions. Aged drafts are reminders for review. Requested maintenance controls editing or promoting existing notes.
+Automatic capture requires explicit project opt-in and verified implementation. Save only facts that prevent a likely mistake or costly rediscovery. [A draft](.src/references/knowledge.md) includes evidence, scope, a check and invalidation conditions. A seven-day reminder leaves the original visible. Only requested maintenance may edit, merge or promote records.
+
+Init creates empty categories and ignores derived state in a new store. Existing notes and ignore rules are preserved. If the project ignores the store, its drafts remain local. To share knowledge, review the originals and choose which files to version explicitly.
+
+The following commands are independent. Run Sync only when integrating [supported project workflows](.src/tools/sync-instructions.md).
 
 ```bash
 # Run from the intended project directory.
@@ -74,7 +78,7 @@ bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/run-doctor.sh" --strict
 bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh"
 ```
 
-Set `REPO_FIELDBOOK_SKILL_ROOT` to the checkout or installed plugin root for these commands. Init provisions missing defaults. Doctor checks project data and managed Codex instruction routes and writes a report. Sync updates those routes in the active root `AGENTS.md` or `AGENTS.override.md` while preserving surrounding instructions.
+Set `REPO_FIELDBOOK_SKILL_ROOT` to the checkout or installed plugin root for these commands. Doctor checks project data and managed Codex instruction routes and writes a report. Sync updates those routes in the active root `AGENTS.md` or `AGENTS.override.md` while preserving surrounding instructions.
 
 ## Repository layout
 

@@ -114,6 +114,15 @@ class RepoFieldbookTestCase(unittest.TestCase):
     def init(self, project: Optional[Path] = None) -> None:
         self.run_script("init-project-data.sh", project=project)
 
+    def init_with_routes(self) -> None:
+        self.init()
+        for name, _ in repo_fieldbook_core.INSTRUCTION_ROUTES:
+            write_text(
+                self.project / ".repo-fieldbook/pipelines" / name,
+                f"---\nid: {Path(name).stem}\ntype: pipeline\ntitle: Test routine\nstatus: active\n"
+                "created: 2026-01-01\nupdated: 2026-01-01\ntags: [test]\n---\nProject routine.\n",
+            )
+
     def hook(
         self,
         event: str,

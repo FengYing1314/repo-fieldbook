@@ -21,13 +21,16 @@ def _load_json(path: Path) -> dict[str, Any]:
     return data
 
 
+def _requires_link(source: str) -> bool:
+    return source.startswith(("decisions/", "pipelines/", "short-term/decisions/", "short-term/pipelines/"))
+
+
 def _parse_graph(path: Path) -> tuple[dict[str, int], list[tuple[str, str]]]:
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     stats = {
         "notes": 0,
         "links": 0,
         "resolved": 0,
-        "omitted": 0,
         "unresolved": 0,
     }
 
@@ -35,7 +38,6 @@ def _parse_graph(path: Path) -> tuple[dict[str, int], list[tuple[str, str]]]:
         "notes": re.compile(r"^- Notes scanned:\s*(\d+)\s*$", flags=re.MULTILINE),
         "links": re.compile(r"^- Links found:\s*(\d+)\s*$", flags=re.MULTILINE),
         "resolved": re.compile(r"^- Links resolved:\s*(\d+)\s*$", flags=re.MULTILINE),
-        "omitted": re.compile(r"^- Links to omitted short-term items:\s*(\d+)\s*$", flags=re.MULTILINE),
         "unresolved": re.compile(r"^- Links unresolved:\s*(\d+)\s*$", flags=re.MULTILINE),
     }
     for key, pat in patterns.items():
@@ -97,7 +99,7 @@ def _build_report(
     if graph_stats["unresolved"] == 0:
         graph_observation = "No broken graph links."
     else:
-        hard = sum(1 for src, _ in unresolved_links if src.startswith("decisions/") or src.startswith("pipelines/"))
+        hard = sum(1 for src, _ in unresolved_links if _requires_link(src))
         graph_observation = f"{graph_stats['unresolved']} unresolved links ({hard} decision/pipeline broken links)."
 
     lines: list[str] = []
@@ -121,8 +123,6 @@ def _build_report(
     lines.append(f"- Notes scanned: {graph_stats['notes']}")
     lines.append(f"- Links found: {graph_stats['links']}")
     lines.append(f"- Links resolved: {graph_stats['resolved']}")
-    if graph_stats["omitted"]:
-        lines.append(f"- Links to omitted short-term items: {graph_stats['omitted']}")
     lines.append(f"- Links unresolved: {graph_stats['unresolved']}")
     lines.append(f"- Observation: {graph_observation}")
     lines.append("")
@@ -148,7 +148,6 @@ def _build_report(
     lines.append("")
     lines.append("## 4) Structure Check")
     lines.append(f"- Missing required dirs: {_yes_no(flags.get('has_missing_directories'))}")
-    lines.append(f"- Critical file drift: {_yes_no(flags.get('has_critical_file_drift'))}")
     instruction_issue = any(flags.get(key) for key in (
         "has_missing_instruction_file", "has_instruction_block_malformed",
         "has_instruction_content_drift", "has_unsafe_instruction_path",
@@ -158,7 +157,7 @@ def _build_report(
     lines.append("")
     lines.append("## 5) Action Plan")
     if next_step == "init":
-        lines.append("1. Run `init` to restore missing structure and defaults.")
+        lines.append("1. Run `init` to restore missing project structure.")
         lines.append("2. Re-run `doctor` to verify the project.")
     elif next_step == "sync-instructions":
         lines.append("1. Fix duplicate or unpaired markers before synchronizing.")
@@ -193,7 +192,7 @@ def _build_report(
     lines.append("|---|---|---|")
     if unresolved_links:
         for src, target in unresolved_links:
-            memo = "decision/pipeline broken link (MUST_FIX)" if (src.startswith("decisions/") or src.startswith("pipelines/")) else "general broken link"
+            memo = "decision/pipeline broken link (MUST_FIX)" if _requires_link(src) else "general broken link"
             lines.append(f"| {src} | [[{target}]] | {memo} |")
     else:
         lines.append("| - | - | No broken links |")
@@ -270,7 +269,7 @@ def run(argv: list[str]) -> int:
         )
 
     for idx, (src, target) in enumerate(unresolved_links, start=1):
-        is_hard_break = src.startswith("decisions/") or src.startswith("pipelines/")
+        is_hard_break = _requires_link(src)
         findings.append(
             Finding(
                 finding_id=f"GRAPH-{idx:03d}",
@@ -291,7 +290,7 @@ def run(argv: list[str]) -> int:
         findings.append(
             Finding(
                 finding_id=f"STM-{index:03d}",
-                severity="SHOULD_FIX",
+                severity="INFO",
                 category="short_term_due_refine",
                 path=str(path.relative_to(data_root)),
                 rule_source=".src/references/short-term.md",
@@ -306,7 +305,7 @@ def run(argv: list[str]) -> int:
 
     if must_fix:
         status = "FAIL"
-    elif should_fix or info:
+    elif should_fix:
         status = "PASS_WITH_WARNINGS"
     else:
         status = "PASS"

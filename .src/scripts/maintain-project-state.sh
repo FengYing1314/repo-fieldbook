@@ -76,8 +76,8 @@ GRAPH_SCRIPT="$SKILL_ROOT/.src/scripts/generate-user-data-graph.sh"
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
 
+[[ -x "$GRAPH_SCRIPT" ]] || { echo "Refresh refused before writing: graph generator is missing or not executable" >&2; exit 1; }
 if [[ "$PROJECT_ONLY" -eq 1 ]]; then
-  [[ -x "$GRAPH_SCRIPT" ]] || { echo "Project-only refresh refused before writing: graph generator is missing or not executable" >&2; exit 1; }
   "$PYTHON_BIN" - "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$SKILL_ROOT/.src/core" <<'CHECK_PATHS'
 from pathlib import Path
 import sys
@@ -90,10 +90,13 @@ try:
 except (OSError, ValueError, RuntimeError) as exc:
     sys.exit(f"Project-only refresh refused before writing: {exc}")
 CHECK_PATHS
+else
+  guard_lifecycle_paths "$SKILL_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" \
+    "$STATE_FILE" "$GRAPH_FILE" "$STATE_ROOT/.maintain.lock"
 fi
 STATE_ROOT="$(ensure_state_dir "$STATE_ROOT")"
 
-exec "$PYTHON_BIN" - "$STATE_FILE" "$GRAPH_FILE" "$EVENT" "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$NOTE" "$SKILL_ROOT" "$PROJECT_ONLY" "$GRAPH_SCRIPT" <<'PY'
+exec "$PYTHON_BIN" - "$STATE_FILE" "$GRAPH_FILE" "$EVENT" "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$NOTE" "$SKILL_ROOT" "$GRAPH_SCRIPT" <<'PY'
 from __future__ import annotations
 
 import errno
@@ -115,8 +118,7 @@ project_root = Path(sys.argv[4])
 user_data_root = Path(sys.argv[5])
 state_root = Path(sys.argv[6])
 note = sys.argv[7].strip().replace("\n", " ")
-project_only = sys.argv[9] == "1"
-graph_script = Path(sys.argv[10])
+graph_script = Path(sys.argv[9])
 
 
 def acquire_maintenance_lock(fd: int) -> None:
@@ -145,7 +147,7 @@ def project_relative(path: Path) -> str:
     try:
         return path.relative_to(project_root).as_posix()
     except ValueError:
-        return path.as_posix()
+        return "(outside project)"
 
 
 def replace_section(lines: list[str], header: str, new_body: list[str]) -> list[str]:
@@ -171,7 +173,6 @@ def update_state() -> None:
             "",
         ],
         "## Project Paths": [
-            f"- Project Root: `{project_root.as_posix()}`",
             f"- User Data: `{project_relative(user_data_root)}/`",
             f"- Runtime State: `{project_relative(state_root)}/`",
             "",
@@ -204,23 +205,13 @@ with (state_root / ".maintain.lock").open("a+b") as lock:
     # POSIX 子进程继续持锁，直到它完成写入或随父进程一起终止。
     pass_fds = (lock.fileno(),) if os.name == "posix" else ()
 
-    if not project_only:
-        for base in (user_data_root, user_data_root / "short-term"):
-            for category in ("maxims", "decisions", "knowledge", "pipelines"):
-                (base / category).mkdir(parents=True, exist_ok=True)
-
-    if os.access(graph_script, os.X_OK):
-        result = subprocess.run(
-            ["bash", graph_script.as_posix(), "--root", user_data_root.as_posix(), "--output", graph_file.as_posix()],
-            stdout=subprocess.DEVNULL,
-            pass_fds=pass_fds,
-        )
-        if result.returncode:
-            raise SystemExit(result.returncode)
-    elif project_only:
-        raise SystemExit("Project-only refresh failed: graph generator became unavailable")
-    else:
-        write_text_atomic_if_changed(graph_file, "_(graph not generated yet)_\n")
+    result = subprocess.run(
+        ["bash", graph_script.as_posix(), "--root", user_data_root.as_posix(), "--output", graph_file.as_posix()],
+        stdout=subprocess.DEVNULL,
+        pass_fds=pass_fds,
+    )
+    if result.returncode:
+        raise SystemExit(result.returncode)
 
     update_state()
     print("✅ RepoFieldbook project state updated", flush=True)
