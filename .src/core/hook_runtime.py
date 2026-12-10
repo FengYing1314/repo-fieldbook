@@ -4,16 +4,15 @@ import datetime as dt
 import json
 import os
 import re
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple
+from typing import Any, Iterable, Mapping, Optional, Tuple
 
 from note_metadata import SHORT_TERM_TTL_DAYS, count_due_short_term
 
 
-VALID_CLIENTS = {"auto", "codex", "claude", "both", "generic"}
-CLIENT_ALIASES = {"agent": "codex", "agents": "codex"}
 DATA_CATEGORIES = {"maxims", "decisions", "knowledge", "pipelines", "short-term"}
 DATA_DIRECTORY = ".repo-fieldbook"
 SESSION_MARKER = "repo-fieldbook-session-marker.json"
@@ -32,33 +31,36 @@ class HookSemantics:
     changed_paths: Tuple[str, ...] = ()
 
 
-def normalize_client(value: Optional[str]) -> str:
-    client = (value or "auto").strip().lower()
-    client = CLIENT_ALIASES.get(client, client)
-    if client not in VALID_CLIENTS:
-        allowed = "|".join(sorted(VALID_CLIENTS))
-        raise ValueError(f"unsupported client {value!r}; expected {allowed}")
-    return client
-
-
 def project_data_root_path(project_root: Path) -> Path:
     return project_root / DATA_DIRECTORY
 
 
 def find_repo_fieldbook_project(cwd: Path) -> Optional[Path]:
     try:
-        current = cwd.expanduser().resolve()
-    except OSError:
+        current = cwd.expanduser().resolve(strict=True)
+        mode = current.stat().st_mode
+        if stat.S_ISREG(mode):
+            current = current.parent
+        elif not stat.S_ISDIR(mode):
+            return None
+
+        for directory in (current, *current.parents):
+            try:
+                data_mode = project_data_root_path(directory).lstat().st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                return directory if stat.S_ISDIR(data_mode) else None
+
+            # 子模块和链接工作树也有独立边界，其 .git 是文件。
+            try:
+                (directory / ".git").lstat()
+            except FileNotFoundError:
+                continue
+            return None
+    except (OSError, RuntimeError, ValueError):
+        # 归属无法确认时停止，避免把父项目记忆带进当前会话。
         return None
-    if current.is_file():
-        current = current.parent
-    for directory in (current, *current.parents):
-        if project_data_root_path(directory).is_dir():
-            return directory
-        # 子模块和链接工作树也有独立边界，其 .git 是文件。
-        git_marker = directory / ".git"
-        if git_marker.exists() or git_marker.is_symlink():
-            break
     return None
 
 
@@ -96,6 +98,48 @@ def validate_project_state_paths(project_root: Path, data_root: Path, state_root
     lock_dir = expected_state / ".maintain.lock.d"
     if lock_dir.is_symlink() or (lock_dir.exists() and not lock_dir.is_dir()):
         raise ValueError(f"project-only lock directory is redirected or invalid: {lock_dir}")
+
+
+def validate_lifecycle_paths(
+    data_root: Path,
+    state_root: Path,
+    outputs: Iterable[Path] = (),
+    directories: Iterable[Path] = (),
+) -> None:
+    """允许显式指定实体目录，拒绝生命周期输出路径中的重定向。"""
+    for path in (data_root, state_root):
+        if ".." in path.parts:
+            raise ValueError(f"lifecycle directory must not contain '..': {path}")
+    files = (
+        state_root / SESSION_MARKER,
+        state_root / ".marker.lock",
+        state_root / ".gitignore",
+        *outputs,
+    )
+    directories_to_check = (data_root, state_root / ".marker.lock.d", *directories, *(path.parent for path in files))
+    checked = set()
+    for directory in directories_to_check:
+        for part in reversed((directory, *directory.parents)):
+            if part in checked:
+                continue
+            checked.add(part)
+            try:
+                entry = part.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(entry.st_mode):
+                raise ValueError(f"redirected or invalid directory: {part}")
+    directory_paths = {path.resolve() for path in checked}
+    for path in files:
+        try:
+            entry = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISREG(entry.st_mode) or entry.st_nlink > 1:
+                raise ValueError(f"redirected or invalid output: {path}")
+        if path.resolve() in directory_paths:
+            raise ValueError(f"output is also required as a directory: {path}")
 
 
 def write_text_atomic_if_changed(path: Path, content: str) -> bool:
@@ -160,7 +204,7 @@ def session_semantics(
             event="session-start",
             additional_context=(
                 "[RepoFieldbook] Project memory exists without an initialization record. "
-                "Continue the current task using original notes and source. Setup and health checks require authorized maintenance."
+                "Continue the current task and consult notes when relevant. Setup and health checks require authorized maintenance."
             ),
             system_message="RepoFieldbook initialization record is missing.",
         )
@@ -171,7 +215,7 @@ def session_semantics(
             event="session-start",
             additional_context=(
                 f"[RepoFieldbook] Health check is stale for version {skill_version} (recorded: {recorded}). "
-                "Continue from original notes and source. Run Doctor only within authorized maintenance."
+                "Continue the current task and consult notes when relevant. Run Doctor only within authorized maintenance."
             ),
             system_message="RepoFieldbook health check record is stale.",
         )
@@ -193,8 +237,8 @@ def subagent_semantics(project_root: Path) -> Optional[HookSemantics]:
     if not project_data_root_path(project_root).is_dir():
         return None
     context = (
-        "[RepoFieldbook] When prior project knowledge can narrow the task, use the read-only recall workflow. "
-        f"Search the owning project's original notes, usually under {DATA_DIRECTORY}/, and verify them against current evidence."
+        "[RepoFieldbook] When prior project knowledge can narrow the task, use the RepoFieldbook Skill's read-only recall workflow. "
+        f"Verify and cite original notes in the owning project's data directory, usually {DATA_DIRECTORY}/, alongside current evidence."
     )
     return HookSemantics(event="subagent-start", additional_context=context)
 
@@ -208,19 +252,7 @@ def _successful_tool_response(payload: Mapping[str, Any]) -> bool:
     return True
 
 
-def _claude_input_paths(value: Any) -> Iterable[str]:
-    if isinstance(value, Mapping):
-        for key, nested in value.items():
-            if key == "file_path" and isinstance(nested, str):
-                yield nested
-            else:
-                yield from _claude_input_paths(nested)
-    elif isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
-        for nested in value:
-            yield from _claude_input_paths(nested)
-
-
-def _codex_patch_paths(command: str) -> Iterable[str]:
+def _patch_paths(command: str) -> Iterable[str]:
     for match in PATCH_PATH_RE.finditer(command):
         raw = next((group for group in match.groups() if group is not None), "")
         if raw:
@@ -231,20 +263,16 @@ def _codex_patch_paths(command: str) -> Iterable[str]:
             yield raw
 
 
-def extract_changed_paths(payload: Mapping[str, Any], client: str) -> Tuple[str, ...]:
-    if not _successful_tool_response(payload):
+def extract_changed_paths(payload: Mapping[str, Any]) -> Tuple[str, ...]:
+    if payload.get("tool_name") != "apply_patch" or not _successful_tool_response(payload):
         return ()
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, Mapping):
         return ()
-
-    normalized_client = normalize_client(client)
-    if normalized_client == "codex":
-        command = tool_input.get("command")
-        raw_paths = _codex_patch_paths(command) if isinstance(command, str) else ()
-    else:
-        raw_paths = _claude_input_paths(tool_input)
-    return tuple(dict.fromkeys(path.strip() for path in raw_paths if path.strip()))
+    command = tool_input.get("command")
+    if not isinstance(command, str):
+        return ()
+    return tuple(dict.fromkeys(path.strip() for path in _patch_paths(command) if path.strip()))
 
 
 def repo_fieldbook_changed_paths(
@@ -272,13 +300,12 @@ def repo_fieldbook_changed_paths(
 
 def post_tool_semantics(
     payload: Mapping[str, Any],
-    client: str,
     *,
     cwd: Path,
     project_root: Path,
 ) -> Optional[HookSemantics]:
     changed = repo_fieldbook_changed_paths(
-        extract_changed_paths(payload, client),
+        extract_changed_paths(payload),
         cwd=cwd,
         project_root=project_root,
     )
@@ -287,8 +314,7 @@ def post_tool_semantics(
     return HookSemantics(event="post-tool-use", changed_paths=changed)
 
 
-def render_context_output(client: str, semantics: HookSemantics) -> dict[str, Any]:
-    normalize_client(client)
+def render_context_output(semantics: HookSemantics) -> dict[str, Any]:
     if semantics.event == "session-start":
         event_name = "SessionStart"
     elif semantics.event == "subagent-start":
@@ -305,18 +331,3 @@ def render_context_output(client: str, semantics: HookSemantics) -> dict[str, An
     if semantics.system_message:
         output["systemMessage"] = semantics.system_message
     return output
-
-
-def render_claude_subagent_output(payload: Mapping[str, Any], semantics: HookSemantics) -> dict[str, Any]:
-    tool_input = payload.get("tool_input")
-    updated_input = dict(tool_input) if isinstance(tool_input, Mapping) else {}
-    original_prompt = updated_input.get("prompt")
-    if not isinstance(original_prompt, str):
-        original_prompt = ""
-    updated_input["prompt"] = semantics.additional_context + "\n\n---\n\n" + original_prompt
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "updatedInput": updated_input,
-        }
-    }

@@ -70,12 +70,8 @@ class RepoFieldbookTestCase(unittest.TestCase):
     def env(self, project: Optional[Path] = None) -> Dict[str, str]:
         value = os.environ.copy()
         for key in (
-            "CLAUDE_PROJECT_DIR",
-            "CLAUDE_PLUGIN_ROOT",
-            "CLAUDE_CONFIG_DIR",
             "PLUGIN_ROOT",
             "CODEX_HOME",
-            "REPO_FIELDBOOK_CLIENT",
             "REPO_FIELDBOOK_DATA_ROOT",
             "REPO_FIELDBOOK_STATE_ROOT",
             "REPO_FIELDBOOK_SOURCE_ROOT",
@@ -115,12 +111,11 @@ class RepoFieldbookTestCase(unittest.TestCase):
             check=check,
         )
 
-    def init(self, client: str = "codex", project: Optional[Path] = None) -> None:
-        self.run_script("init-project-data.sh", "--client", client, project=project)
+    def init(self, project: Optional[Path] = None) -> None:
+        self.run_script("init-project-data.sh", project=project)
 
     def hook(
         self,
-        client: str,
         event: str,
         payload: Mapping[str, Any],
         *,
@@ -133,8 +128,6 @@ class RepoFieldbookTestCase(unittest.TestCase):
             [
                 sys.executable,
                 str(SCRIPTS_ROOT / "run-client-hook.py"),
-                "--client",
-                client,
                 "--event",
                 event,
             ],

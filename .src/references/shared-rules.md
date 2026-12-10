@@ -17,6 +17,6 @@
 - `state.md` and `.state/` in the active data directory contain derived state. Refresh them only as part of authorized maintenance or after a successful authorized capture. If a refresh fails, report it and continue the original task.
 - Every decision and pipeline needs a `[[...]]` context link. Links use target-layer paths without `short-term/`; choose unique paths and IDs across both layers so candidates remain distinct.
 - Seven-day short-term age is a review reminder, not permission to promote or delete. Only explicit maintenance requests authorize changes to existing entries within their scope.
-- Codex uses project `AGENTS.md`. Claude uses `CLAUDE.md` and its optional routing index. Only explicit `both` enables both clients. The active project data directory is the sole knowledge authority among persistent stores.
-- Automatic capture and recognized memory-edit Hooks use `maintain-project-state.sh --project-only`: validate existing project roots and derived output paths, and leave client indexes unchanged. Explicit client lifecycle maintenance retains its existing index updates.
+- Codex project instructions live in `AGENTS.md`. The active project data directory stores the original memory.
+- Automatic capture and recognized memory-edit Hooks use `maintain-project-state.sh --project-only` to validate existing roots and generated output paths before updating derived files.
 - Hooks remain optional. They provide reminders and refresh derived state after recognized memory edits; they do not summarize ordinary code edits. Core workflows remain usable without them.

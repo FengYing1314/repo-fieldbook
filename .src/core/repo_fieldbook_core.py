@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -101,7 +102,6 @@ def load_schema(schema_file: Path) -> dict[str, Any]:
     required_top = {
         "required_dirs",
         "critical_files",
-        "memory",
         "doctor",
     }
     missing = sorted(k for k in required_top if k not in schema)
@@ -133,8 +133,7 @@ def classify_state(
 
 
 # ---------------------------------------------------------------------------
-# SKILL.md frontmatter description extraction (used by scan-structure and
-# maintain-auto-memory to read the skill description from SKILL.md).
+# 扫描结构时验证 Codex Skill 的 frontmatter。
 # ---------------------------------------------------------------------------
 
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n?", flags=re.MULTILINE | re.DOTALL)
@@ -176,21 +175,59 @@ class InstructionSyncError(RuntimeError):
     pass
 
 
-def instruction_target_snapshot(target: Path):
-    # Resolve links without replacing them; never read a FIFO or another special target.
-    if target.is_symlink() or target.exists():
-        resolved = target.resolve(strict=True)
-        if not resolved.is_file():
-            raise ValueError("target must resolve to a regular file")
-        info = resolved.stat()
-        original = resolved.read_bytes()
-        fingerprint = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns)
-    else:
-        resolved = target.resolve(strict=False)
-        original = None
-        fingerprint = None
-    return resolved, original, fingerprint
+def _validate_instruction_target(target: Path, project_root: Path) -> None:
+    if project_root not in target.parents:
+        raise ValueError(f"target is outside the owning project: {target}")
+    if target.name not in {"AGENTS.md", "AGENTS.override.md"}:
+        raise ValueError(f"target must be AGENTS.md or AGENTS.override.md: {target}")
+    for parent in target.parents:
+        if parent == project_root:
+            break
+        for name in (".git", ".repo-fieldbook"):
+            try:
+                (parent / name).lstat()
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            raise ValueError(f"target is inside a nested project: {parent}")
 
+
+def _resolve_instruction_target(target: Path, project_root: Path) -> Path:
+    _validate_instruction_target(Path(os.path.abspath(target)), project_root)
+    resolved = target.resolve(strict=target.is_symlink())
+    _validate_instruction_target(resolved, project_root)
+    return resolved
+
+
+def _instruction_target_snapshot(resolved: Path):
+    # 只读取已通过项目范围校验的常规文件，保留权限和文件指纹供写入前核对。
+    try:
+        info = resolved.lstat()
+    except FileNotFoundError:
+        return resolved, None, None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("target must resolve to a regular file")
+    fingerprint = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns)
+    return resolved, resolved.read_bytes(), fingerprint
+
+
+def project_instruction_file(project_root: Path) -> Path:
+    """选择项目根目录下现有的 Codex 覆盖文件，缺省时使用 AGENTS.md。"""
+    project_root = project_root.resolve(strict=True)
+    override = project_root / "AGENTS.override.md"
+    resolved = _resolve_instruction_target(override, project_root)
+    try:
+        mode = resolved.lstat().st_mode
+    except FileNotFoundError:
+        mode = 0
+    if stat.S_ISREG(mode):
+        return override
+    if override.is_symlink():
+        raise ValueError(f"target must resolve to a regular file: {override}")
+    target = project_root / "AGENTS.md"
+    resolved = _resolve_instruction_target(target, project_root)
+    if target.is_symlink() and not resolved.is_file():
+        raise ValueError(f"target must resolve to a regular file: {target}")
+    return target
 
 
 def sync_instruction_targets(
@@ -199,20 +236,33 @@ def sync_instruction_targets(
     """Preflight every target, then atomically replace each unchanged snapshot."""
     from hook_runtime import write_text_atomic_if_changed
 
+    project_root = (project_root if project_root is not None else data_root.parent).resolve(strict=True)
+    if not targets:
+        try:
+            targets = [project_instruction_file(project_root)]
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise InstructionSyncError(f"Preflight failed: {exc}. No instruction files were written.") from exc
     routes = instruction_routes(data_root, project_root)
     if not routes:
         raise InstructionSyncError("No supported pipeline files found; no instruction files were written.")
     block = instruction_block(routes)
-    prepared = []
-    seen = set()
+    resolved_targets = []
     for raw in targets:
         target = Path(raw)
         try:
-            snapshot = instruction_target_snapshot(target)
-            resolved, original, fingerprint = snapshot
-            candidate = replace_managed_block(original, block, INSTRUCTION_START, INSTRUCTION_END)
+            resolved_targets.append((target, _resolve_instruction_target(target, project_root)))
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise InstructionSyncError(f"Preflight failed for {target}: {exc}. No instruction files were written.") from exc
+
+    prepared = []
+    seen = set()
+    for target, resolved in resolved_targets:
+        try:
             if resolved in seen:
                 continue
+            snapshot = _instruction_target_snapshot(resolved)
+            _, original, _ = snapshot
+            candidate = replace_managed_block(original, block, INSTRUCTION_START, INSTRUCTION_END)
             seen.add(resolved)
             prepared.append((target, snapshot, candidate))
         except (OSError, ValueError, RuntimeError) as exc:
@@ -236,9 +286,10 @@ def sync_instruction_targets(
     results = []
     for index, (target, snapshot, candidate) in enumerate(prepared):
         try:
-            if instruction_target_snapshot(target) != snapshot:
+            resolved = _resolve_instruction_target(target, project_root)
+            if resolved != snapshot[0] or _instruction_target_snapshot(resolved) != snapshot:
                 raise ValueError("target changed after preflight; refusing to overwrite it")
-            changed = write_text_atomic_if_changed(target, candidate.decode("utf-8"))
+            changed = write_text_atomic_if_changed(resolved, candidate.decode("utf-8"))
             status = "unchanged" if not changed else ("created" if snapshot[1] is None else "updated")
             results.append((target, status))
             if changed:

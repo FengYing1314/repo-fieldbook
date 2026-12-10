@@ -61,9 +61,9 @@ class HookTimeoutTests(RepoFieldbookTestCase):
 
         with patch.dict(os.environ, environment), patch.object(hook_runner, "SKILL_ROOT", fixture_plugin):
             with patch.object(hook_runner.subprocess, "Popen", side_effect=accelerated_popen):
-                first = hook_runner.maintain_project("codex", self.project, ("knowledge/example/content.md",), "Write")
+                first = hook_runner.maintain_project(self.project, ("knowledge/example/content.md",), "apply_patch")
             shutil.copy2(SCRIPTS_ROOT / graph_script.name, graph_script)
-            recovered = hook_runner.maintain_project("codex", self.project, ("knowledge/example/content.md",), "Write")
+            recovered = hook_runner.maintain_project(self.project, ("knowledge/example/content.md",), "apply_patch")
 
         self.assertFalse(first)
         self.assertEqual(requested_timeouts, [25])
@@ -78,19 +78,18 @@ class HookTimeoutTests(RepoFieldbookTestCase):
     def test_successful_real_refresh_still_creates_project_derived_state(self) -> None:
         write_text(self.project / ".repo-fieldbook/knowledge/example/content.md", "# Fixture fact\n")
         with patch.dict(os.environ, self.env()):
-            result = hook_runner.maintain_project("codex", self.project, ("knowledge/example/content.md",), "Write")
+            result = hook_runner.maintain_project(self.project, ("knowledge/example/content.md",), "apply_patch")
         self.assertTrue(result)
         self.assertTrue((self.project / ".repo-fieldbook/state.md").is_file())
         self.assertTrue((self.state / "repo-fieldbook-user-data-graph.md").is_file())
-        self.assertFalse((self.home / ".claude").exists())
         self.assertFalse((self.project / ".repo-fieldbook/decisions").exists())
 
     def test_maintenance_nonzero_exit_returns_failure(self) -> None:
         fixture_plugin = self.case_root / "fixture-plugin"
         write_text(fixture_plugin / ".src/scripts/maintain-project-state.sh", "#!/bin/bash\nexit 7\n")
         with patch.object(hook_runner, "SKILL_ROOT", fixture_plugin):
-            self.assertFalse(hook_runner.maintain_project("codex", self.project, (), "Write"))
+            self.assertFalse(hook_runner.maintain_project(self.project, (), "apply_patch"))
 
     def test_maintenance_launch_failure_returns_failure(self) -> None:
         with patch.object(hook_runner.subprocess, "Popen", side_effect=OSError("cannot launch fixture")):
-            self.assertFalse(hook_runner.maintain_project("codex", self.project, (), "Write"))
+            self.assertFalse(hook_runner.maintain_project(self.project, (), "apply_patch"))

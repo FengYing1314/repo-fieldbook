@@ -23,19 +23,18 @@ Decide from the completed task whether it established a reusable fact before loa
 
 Before creation and refresh, resolve the authorized project and its `.repo-fieldbook/` directory. Verify that `short-term/knowledge/` and `.state/` belong to that project and stop capture if a symlink or inherited override redirects them elsewhere. Leave any missing infrastructure to explicit maintenance.
 
-After saving a new note, refresh derived state once with explicit project, data, source, and client bindings. Set `repo_fieldbook_data` to the verified absolute path of the active directory.
+After saving a new note, refresh derived state once with explicit project, data, state, and source bindings. Set `repo_fieldbook_data` to the verified absolute path of the active directory.
 
 ```bash
 REPO_FIELDBOOK_PROJECT_ROOT="$repo_fieldbook_project" \
 REPO_FIELDBOOK_DATA_ROOT="$repo_fieldbook_data" \
 REPO_FIELDBOOK_STATE_ROOT="$repo_fieldbook_data/.state" \
 REPO_FIELDBOOK_SKILL_ROOT="$repo_fieldbook_source" \
-REPO_FIELDBOOK_CLIENT="$repo_fieldbook_client" \
 bash "$repo_fieldbook_source/.src/scripts/maintain-project-state.sh" \
-  --client "$repo_fieldbook_client" --project-only --event self-improve --note "Captured a verified project fact"
+  --project-only --event self-improve --note "Captured a verified project fact"
 ```
 
-The automatic write allowance covers only the new note plus necessary `state.md` and `.state/` derived files, such as the graph and locks. `--project-only` validates existing project roots and output paths before writing; it never initializes missing roots, creates category directories, or updates a Claude client index. Hooks use this same restricted mode after recognized memory edits. If capture or refresh fails, report once and finish the original task; retain a successfully written note, do not retry maintenance, invoke Doctor, or repair the plugin. When nothing is captured, no refresh or status write is needed.
+The automatic write allowance covers only the new note plus necessary `state.md` and `.state/` derived files, such as the graph and locks. `--project-only` requires existing, verified project roots and output paths before writing. Hooks use this same restricted mode after recognized memory edits. If capture or refresh fails, report once and finish the original task; retain a successfully written note, do not retry maintenance, invoke Doctor, or repair the plugin. When nothing is captured, no refresh or status write is needed.
 
 ## Explicit memory maintenance
 
@@ -45,4 +44,4 @@ Use when the user asks to record, update, or maintain specified knowledge. This 
 - New entries use their matching short-term category unless direct long-term placement was explicitly requested.
 - Existing files may be edited in place only when their update is within the explicit maintenance request. The in-place exception never applies to automatic implementation closeout.
 - Promotion, merging, or deletion follows [refine](refine.md) only when requested. Preserve evidence, applicability, and links.
-- Refresh the affected project's derived state after authorized writes with explicit project/client bindings. Summarize written paths and any failed refresh without expanding into unrelated repair.
+- Refresh the affected project's derived state after authorized writes with explicit project bindings. Summarize written paths and any failed refresh without expanding into unrelated repair.

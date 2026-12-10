@@ -1,9 +1,9 @@
 #!/bin/bash
 # RepoFieldbook shared library
 #
-# Conventions (v2):
+# Conventions:
 # - The skill root is a global checkout or an installed Codex plugin snapshot.
-# - Tracked system files live under .src/, agents/, and SKILL.md (static, tracked).
+# - Tracked system files live under .src/ and skills/repo-fieldbook/.
 # - User data lives at <project>/.repo-fieldbook/ (maxims/decisions/knowledge/pipelines).
 # - Dynamic project state lives at <project>/.repo-fieldbook/state.md.
 # - Hidden runtime state lives under <project>/.repo-fieldbook/.state/.
@@ -41,17 +41,6 @@ ensure_home() {
     export HOME
 }
 
-claude_config_root() {
-    if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then
-        to_posix_path "$CLAUDE_CONFIG_DIR"
-        return 0
-    fi
-    local home_dir
-    home_dir="$(resolve_home)" || return 1
-    echo "$home_dir/.claude"
-}
-
-# Sync marker: v2026-03-10 — run-hook.sh has a standalone copy; keep in sync.
 to_posix_path() {
     local raw_path="$1"
     [[ -n "$raw_path" ]] || {
@@ -109,21 +98,11 @@ skill_root() {
         to_posix_path "$PLUGIN_ROOT"
         return 0
     fi
-    if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" && -f "$(to_posix_path "$CLAUDE_PLUGIN_ROOT")/.src/manifest.json" ]]; then
-        to_posix_path "$CLAUDE_PLUGIN_ROOT"
-        return 0
-    fi
     if [[ -d "$caller" ]]; then
         skill_root_from_script "$caller"
     else
         skill_root_from_script "$(dirname "$caller")"
     fi
-}
-
-system_root() {
-    local sr
-    sr="$(skill_root "${1:-$(pwd)}")"
-    echo "$sr/.src"
 }
 
 state_root() {
@@ -161,21 +140,11 @@ project_root() {
             (CDPATH= cd -- "$pr_env" && pwd -P)
             return
         fi
-        echo "project_root: REPO_FIELDBOOK_PROJECT_ROOT='$REPO_FIELDBOOK_PROJECT_ROOT' does not exist, falling back to detection" >&2
+        printf 'Invalid REPO_FIELDBOOK_PROJECT_ROOT: %s\n' "$REPO_FIELDBOOK_PROJECT_ROOT" >&2
+        return 1
     fi
 
-    if [[ -n "${CLAUDE_PROJECT_DIR:-}" ]]; then
-        local cd_env
-        cd_env="$(to_posix_path "$CLAUDE_PROJECT_DIR")"
-        if [[ -d "$cd_env" ]]; then
-            (CDPATH= cd -- "$cd_env" && pwd -P)
-            return
-        fi
-        echo "project_root: CLAUDE_PROJECT_DIR='$CLAUDE_PROJECT_DIR' does not exist, falling back to detection" >&2
-    fi
-
-    # v2: skill root lives at user-level (~/.claude/skills/repo-fieldbook/), so we
-    # cannot derive project root from it. Use the caller's directory context.
+    # 项目根目录来自调用方所在位置，与插件安装目录无关。
     local start_dir
     if [[ -d "$caller" ]]; then
         start_dir="$caller"
@@ -230,74 +199,6 @@ project_root() {
     return 1
 }
 
-normalize_repo_fieldbook_client() {
-    local raw="${1:-auto}"
-    raw="$(printf '%s' "$raw" | tr 'A-Z' 'a-z')"
-    case "$raw" in
-        agent|agents)
-            echo "codex"
-            ;;
-        auto|codex|claude|both|generic)
-            echo "$raw"
-            ;;
-        *)
-            echo "Unsupported RepoFieldbook client: $raw (expected auto|codex|claude|both|generic)" >&2
-            return 1
-            ;;
-    esac
-}
-
-repo_fieldbook_client() {
-    local requested caller normalized root_hint
-    requested="${1:-${REPO_FIELDBOOK_CLIENT:-auto}}"
-    caller="${2:-$(pwd)}"
-    normalized="$(normalize_repo_fieldbook_client "$requested")" || return 1
-    if [[ "$normalized" != "auto" ]]; then
-        echo "$normalized"
-        return 0
-    fi
-
-    # Codex exports CLAUDE_PLUGIN_ROOT as a compatibility alias, so its native
-    # PLUGIN_ROOT must win when both are present.
-    if [[ -n "${PLUGIN_ROOT:-}" ]]; then
-        echo "codex"
-        return 0
-    fi
-    if [[ -n "${CLAUDE_PROJECT_DIR:-}" ]]; then
-        echo "claude"
-        return 0
-    fi
-    if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then
-        echo "claude"
-        return 0
-    fi
-    if [[ -n "${CODEX_HOME:-}" ]]; then
-        echo "codex"
-        return 0
-    fi
-
-    root_hint="$(skill_root "$caller" 2>/dev/null || true)"
-    root_hint="${root_hint//\\//}"
-    case "$root_hint" in
-        */.claude/*)
-            echo "claude"
-            ;;
-        */.codex/*|*/plugins/cache/*)
-            echo "codex"
-            ;;
-        *)
-            echo "generic"
-            ;;
-    esac
-}
-
-client_includes() {
-    local client target
-    client="$(normalize_repo_fieldbook_client "$1")" || return 1
-    target="$(normalize_repo_fieldbook_client "$2")" || return 1
-    [[ "$client" == "$target" || "$client" == "both" ]]
-}
-
 user_data_root() {
     if [[ -n "${REPO_FIELDBOOK_DATA_ROOT:-}" ]]; then
         resolve_output_path "$REPO_FIELDBOOK_DATA_ROOT" "" "$PWD"
@@ -306,90 +207,6 @@ user_data_root() {
     local pr
     pr="$(project_root "${1:-$(pwd)}")" || { echo "user_data_root: project_root failed" >&2; return 1; }
     project_data_root_path "$pr"
-}
-
-skill_manifest_file() {
-    local sr
-    sr="$(skill_root "${1:-$(pwd)}")"
-    echo "$sr/.src/manifest.json"
-}
-
-skill_version() {
-    local sr manifest version
-    sr="$(skill_root "${1:-$(pwd)}")"
-    manifest="$(skill_manifest_file "$sr")"
-
-    if [[ -f "$manifest" ]]; then
-        version="$(json_get_value "$manifest" "version" "")"
-        if [[ -n "$version" ]]; then
-            echo "$version"
-            return 0
-        fi
-    fi
-
-    if git -C "$sr" rev-parse --short HEAD >/dev/null 2>&1; then
-        git -C "$sr" rev-parse --short HEAD
-        return 0
-    fi
-
-    local schema_file schema_version
-    schema_file="$sr/.src/core/schema.json"
-    schema_version="$(json_get_value "$schema_file" "schema_version" "unknown")"
-    echo "schema-$schema_version"
-}
-
-auto_memory_project_key() {
-    local pr
-    # Reuse the canonical project resolver so nested .repo-fieldbook roots and an
-    # explicit Hook-selected root cannot diverge from the memory index key.
-    pr="$(project_root "${1:-$(pwd)}")"
-    [[ -n "$pr" ]] || {
-        echo ""
-        return 0
-    }
-
-    local encoded
-    encoded="${pr//[:\/\\_]/-}"
-    echo "$encoded"
-}
-
-auto_memory_dir() {
-    local config_root key
-    config_root="$(claude_config_root)" || { echo "auto_memory_dir: cannot resolve Claude config root" >&2; return 1; }
-    key="$(auto_memory_project_key "${1:-$(pwd)}")"
-    echo "$config_root/projects/$key/memory"
-}
-
-auto_memory_file() {
-    local dr
-    dr="$(auto_memory_dir "${1:-$(pwd)}")"
-    echo "$dr/MEMORY.md"
-}
-
-project_state_file() {
-    local dr
-    dr="$(user_data_root "${1:-$(pwd)}")"
-    echo "$dr/state.md"
-}
-
-skill_md_file() {
-    local sr
-    sr="$(skill_root "${1:-$(pwd)}")"
-    echo "$sr/SKILL.md"
-}
-
-project_graph_file() {
-    local sr
-    sr="$(state_root "${1:-$(pwd)}")"
-    echo "$sr/repo-fieldbook-user-data-graph.md"
-}
-
-ensure_user_data_root() {
-    local dr
-    dr="$(user_data_root "${1:-$(pwd)}")"
-    mkdir -p "$dr"/{maxims,decisions,knowledge,pipelines}
-    mkdir -p "$dr"/short-term/{maxims,decisions,knowledge,pipelines}
-    echo "$dr"
 }
 
 ensure_ignore_all() {
@@ -444,6 +261,31 @@ ensure_python_env() {
         PYTHON_BIN="$(python_bin || true)"
         export PYTHON_BIN
     fi
+}
+
+guard_lifecycle_paths() {
+    local skill="$1"
+    shift
+    ensure_python_env
+    [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; return 1; }
+    "$PYTHON_BIN" -B - "$skill/.src/core" "$@" <<'PY'
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from hook_runtime import validate_lifecycle_paths
+
+data_root, state_root = map(Path, sys.argv[2:4])
+outputs = sys.argv[4:]
+directories = []
+if "--directories" in outputs:
+    separator = outputs.index("--directories")
+    outputs, directories = outputs[:separator], outputs[separator + 1:]
+try:
+    validate_lifecycle_paths(data_root, state_root, map(Path, outputs), map(Path, directories))
+except (OSError, ValueError) as exc:
+    sys.exit(f"Refused lifecycle write: {exc}")
+PY
 }
 
 runtime_now_utc() {

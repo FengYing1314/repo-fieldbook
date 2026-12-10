@@ -110,8 +110,11 @@ def parse_date(value: object) -> dt.date | None:
 
 def short_term_dates(data_root: Path) -> Iterator[tuple[Path, dt.date]]:
     """读取有可用创建日期且未标记为 seed 的短期条目。"""
-    for path in sorted((data_root / "short-term").rglob("*.md")):
-        if not path.is_file():
+    short_term = data_root / "short-term"
+    if short_term.is_symlink():
+        return
+    for path in sorted(short_term.rglob("*.md")):
+        if path.is_symlink() or not path.is_file():
             continue
         try:
             with path.open(encoding="utf-8", errors="replace") as stream:

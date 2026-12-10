@@ -21,11 +21,11 @@ class CanonicalRuntimeTests(RepoFieldbookTestCase):
         write_json(marker, {"schema_version": 1, "initialized": True, "self_check_version": "1.4.0"})
         before = tree_snapshot(self.project)
 
-        session = self.hook("codex", "session-start", {"cwd": str(self.project)})
+        session = self.hook("session-start", {"cwd": str(self.project)})
         self.assertIn("initialization record is missing", json.loads(session.stdout)["systemMessage"])
         self.assertEqual(tree_snapshot(self.project), before)
 
-        self.run_script("repo-fieldbook-session-marker.sh", "--client", "codex", "--mode", "record", "--event", "doctor")
+        self.run_script("repo-fieldbook-session-marker.sh", "--event", "doctor")
         new_marker = data / ".state/repo-fieldbook-session-marker.json"
         result = json.loads(new_marker.read_text())
         self.assertFalse(result["initialized"])
@@ -40,7 +40,7 @@ class CanonicalRuntimeTests(RepoFieldbookTestCase):
         before = tree_snapshot(self.project)
         for event in ("session-start", "subagent-start", "post-tool-use"):
             with self.subTest(event=event):
-                result = self.hook("codex", event, self.patch_payload(note))
+                result = self.hook(event, self.patch_payload(note))
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr, "")
         self.assertEqual(tree_snapshot(self.project), before)
@@ -48,12 +48,12 @@ class CanonicalRuntimeTests(RepoFieldbookTestCase):
         current = self.project / ".repo-fieldbook"
         (current / ".state").mkdir(parents=True)
         before = tree_snapshot(self.project)
-        self.hook("codex", "post-tool-use", self.patch_payload(note))
+        self.hook("post-tool-use", self.patch_payload(note))
         self.assertEqual(tree_snapshot(self.project), before)
 
         current_note = current / "knowledge/example/content.md"
         write_text(current_note, "# New Project Knowledge\n")
-        self.hook("codex", "post-tool-use", self.patch_payload(current_note))
+        self.hook("post-tool-use", self.patch_payload(current_note))
         self.assertTrue((current / ".state/repo-fieldbook-user-data-graph.md").is_file())
 
     def test_shell_and_hook_ignore_nested_old_directory(self):
@@ -70,7 +70,7 @@ class CanonicalRuntimeTests(RepoFieldbookTestCase):
             ["bash", "-c", 'source "$1"; project_root; user_data_root; state_root', "repo-fieldbook", str(SCRIPTS_ROOT / "lib.sh")],
             cwd=child, env=environment, capture_output=True, text=True, check=True,
         )
-        subagent = self.hook("codex", "subagent-start", {"cwd": str(child)})
+        subagent = self.hook("subagent-start", {"cwd": str(child)})
 
         self.assertEqual(shell.stdout.splitlines(), [str(self.project), str(data), str(data / ".state")])
         self.assertEqual(hook_runtime.find_repo_fieldbook_project(child), self.project.resolve())

@@ -21,43 +21,23 @@
       "template": ".src/templates/knowledge/taste-review/content.md"
     }
   ],
-  "memory": {
-    "start_marker": "<!-- repo-fieldbook:auto-memory:start -->",
-    "end_marker": "<!-- repo-fieldbook:auto-memory:end -->",
-    "guidance_line": "- Guidance: When a request involves knowledge retention, structural checks, version migration, or complex task decomposition, prefer invoking the `repo-fieldbook` skill."
-  },
   "instructions": {
     "start_marker": "<!-- repo-fieldbook:instructions:start -->",
     "end_marker": "<!-- repo-fieldbook:instructions:end -->"
   },
-  "integrations": {
-    "claude": {
-      "instruction_files": ["CLAUDE.md"],
-      "auto_memory": true
-    },
-    "codex": {
-      "instruction_files": ["AGENTS.md"],
-      "auto_memory": false
-    },
-    "generic": {
-      "instruction_files": [],
-      "auto_memory": false
-    }
-  },
   "doctor": {
     "next_step": {
-      "migrate_categories": [
+      "init_categories": [
         "missing_root",
         "missing_directory",
-        "missing_critical_file",
+        "missing_state_file",
         "missing_seed_file"
       ],
       "sync_instructions_categories": [
         "missing_instruction_file",
         "instruction_block_malformed",
         "instruction_content_drift"
-      ],
-      "upgrade_categories": []
+      ]
     }
   }
 }

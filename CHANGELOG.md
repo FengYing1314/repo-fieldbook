@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed in 3.0.0
+
+- Package a single Codex Skill for read-only recall, requested maintenance, and opt-in factual capture. Recall answers cite original project notes and current evidence.
+- Keep the existing `.repo-fieldbook/` data layout, managed `AGENTS.md` block, and three native Codex Hooks. Retire the other client adapters and the separate recall Skill.
+- Use Codex's plugin manager for installation and updates. Remove the migration command, custom upgrade command, and legacy client selectors.
+
 ### Changed
 
 - Use the agent's file tools for read-only recall. Share retrieval and verification guidance across clients, and separate recall from maintenance and opt-in capture.

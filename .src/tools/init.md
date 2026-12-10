@@ -13,7 +13,7 @@ description: Initialize the current project's .repo-fieldbook/ data directory an
 - Missing base directories in the active data directory (`maxims`, `decisions`, `knowledge`, or `pipelines`)
 - Missing default pipeline or taste-review knowledge
 
-If the user first asks "how to install/reinstall RepoFieldbook", read `.src/references/skill-lifecycle.md` and explain the setup. Execute this tool only when installation or initialization was requested.
+For installation questions, use the [Codex setup in the README](../../README.md#install-in-codex). Execute Init when project initialization or provisioning was requested.
 
 Default pipeline seeds come from `.src/templates/pipelines/run-when-*.md`.
 
@@ -24,7 +24,7 @@ Default pipeline seeds come from `.src/templates/pipelines/run-when-*.md`.
 
 ## Standard execution
 
-Set `REPO_FIELDBOOK_SKILL_ROOT` to the checkout or plugin root. The client adapter sets `REPO_FIELDBOOK_CLIENT`; direct callers should set it explicitly when auto-detection is ambiguous.
+Run from the intended project. Set `REPO_FIELDBOOK_SKILL_ROOT` to the verified checkout or installed plugin root.
 
 ```bash
 bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/init-project-data.sh"

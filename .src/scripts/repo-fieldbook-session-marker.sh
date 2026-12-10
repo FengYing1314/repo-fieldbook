@@ -1,101 +1,55 @@
 #!/bin/bash
-# Read or update the provider-neutral RepoFieldbook lifecycle marker.
+# Record the RepoFieldbook lifecycle marker after Init or Doctor.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
-MODE="session-start"
-EVENT=""
-CLIENT_REQUEST="${REPO_FIELDBOOK_CLIENT:-auto}"
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --mode)
-      [[ $# -ge 2 ]] || { echo "Missing value for --mode" >&2; exit 1; }
-      MODE="$2"
-      shift 2
-      ;;
-    --event)
-      [[ $# -ge 2 ]] || { echo "Missing value for --event" >&2; exit 1; }
-      EVENT="$2"
-      shift 2
-      ;;
-    --client)
-      [[ $# -ge 2 ]] || { echo "Missing value for --client" >&2; exit 1; }
-      CLIENT_REQUEST="$2"
-      shift 2
-      ;;
-    -h|--help)
-      cat <<'USAGE'
-Usage:
-  repo-fieldbook-session-marker.sh --mode session-start [--client <name>]
-  repo-fieldbook-session-marker.sh --mode record --event <name> [--client <name>]
-USAGE
-      exit 0
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      exit 1
-      ;;
-  esac
-done
-
-case "$MODE" in
-  session-start|record) ;;
-  *) echo "Unsupported --mode: $MODE" >&2; exit 1 ;;
-esac
-if [[ "$MODE" == "record" && -z "$EVENT" ]]; then
-  echo "--event is required for --mode record" >&2
-  exit 1
+USAGE='Usage: repo-fieldbook-session-marker.sh --event <init|doctor>'
+if [[ $# -eq 1 && ( "$1" == -h || "$1" == --help ) ]]; then
+  printf '%s\n' "$USAGE"
+  exit 0
 fi
+[[ $# -eq 2 && "$1" == --event ]] || { printf '%s\n' "$USAGE" >&2; exit 1; }
+EVENT="$2"
+case "$EVENT" in
+  init|doctor) ;;
+  *) echo "Unsupported marker event: $EVENT" >&2; exit 1 ;;
+esac
 
-CLIENT="$(repo_fieldbook_client "$CLIENT_REQUEST" "$SCRIPT_DIR")"
-export REPO_FIELDBOOK_CLIENT="$CLIENT"
 ensure_python_env
-[[ -n "${PYTHON_BIN:-}" ]] || exit 0
+[[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
 
 SKILL_ROOT="$(skill_root_from_script "$SCRIPT_DIR")"
-PROJECT_ROOT="$(project_root)" || exit 0
+PROJECT_ROOT="$(project_root)" || exit 1
 PROJECT_ROOT="$(to_posix_path "$PROJECT_ROOT")"
+validate_project_root "$PROJECT_ROOT"
 DATA_ROOT="$(user_data_root)"
 STATE_ROOT="$(REPO_FIELDBOOK_DATA_ROOT="$DATA_ROOT" state_root)"
 
-if [[ "$MODE" == "session-start" && ! -d "$DATA_ROOT" ]]; then
-  exit 0
-fi
-
-SKILL_VERSION="$(skill_version "$SCRIPT_DIR")"
 NOW_UTC="$(runtime_now_utc)"
 
-"$PYTHON_BIN" - "$MODE" "$EVENT" "$CLIENT" "$PROJECT_ROOT" "$SKILL_ROOT" "$SKILL_VERSION" "$NOW_UTC" "$DATA_ROOT" "$STATE_ROOT" <<'PY'
+"$PYTHON_BIN" -B - "$EVENT" "$PROJECT_ROOT" "$SKILL_ROOT" "$NOW_UTC" "$DATA_ROOT" "$STATE_ROOT" <<'PY'
 from __future__ import annotations
 
 import contextlib
-import json
-import os
 import sys
 import time
 from pathlib import Path
 
-mode, event, client = sys.argv[1:4]
-project_root = Path(sys.argv[4])
-skill_root = Path(sys.argv[5])
-skill_version = sys.argv[6]
-now_utc = sys.argv[7]
+event, project, skill, now_utc, data, state_dir = sys.argv[1:]
+project_root, skill_root, data_root, state_root = map(Path, (project, skill, data, state_dir))
 
 sys.path.insert(0, str(skill_root / ".src" / "core"))
 import hook_runtime
 
-data_root = Path(sys.argv[8])
-state_root = Path(sys.argv[9])
+skill_version = str(hook_runtime.read_json_object(skill_root / ".src" / "manifest.json").get("version") or "unknown")
 marker_file = state_root / hook_runtime.SESSION_MARKER
 
 
 @contextlib.contextmanager
 def marker_lock(state_dir: Path):
-    state_dir.mkdir(parents=True, exist_ok=True)
     lock_file = state_dir / ".marker.lock"
     stream = lock_file.open("a+")
     try:
@@ -127,22 +81,12 @@ def marker_lock(state_dir: Path):
         stream.close()
 
 
-def normalize_event(raw: str) -> str:
-    value = raw.strip().lower()
-    if value in {"init", "install"}:
-        return "init"
-    if value in {"selfimprove", "self-improve"}:
-        return "self-improve"
-    if value in {"sync", "auto-sync", "sync-instructions"}:
-        return "sync"
-    return value
-
-
-if mode == "session-start":
-    semantics = hook_runtime.session_semantics(project_root, skill_version, data_root=data_root, state_root=state_root)
-    if semantics is not None:
-        print(json.dumps(hook_runtime.render_context_output(client, semantics), ensure_ascii=False))
-    raise SystemExit(0)
+try:
+    hook_runtime.validate_lifecycle_paths(data_root, state_root)
+    if not data_root.is_dir() or not state_root.is_dir():
+        raise ValueError("expected existing memory and state directories")
+except (OSError, ValueError) as exc:
+    sys.exit(f"Refused lifecycle write: {exc}")
 
 with marker_lock(marker_file.parent):
     state = hook_runtime.read_json_object(marker_file)
@@ -156,28 +100,21 @@ with marker_lock(marker_file.parent):
         "initialized": bool(state.get("initialized")),
         "self_check_version": str(state.get("self_check_version") or ""),
         "self_check_at": str(state.get("self_check_at") or ""),
-        "last_event": str(state.get("last_event") or ""),
-        "updated_at": str(state.get("updated_at") or now_utc),
+        "last_event": event,
+        "updated_at": now_utc,
     }
 
     if state["skill_version"] != skill_version:
-        state["skill_version"] = skill_version
         state["self_check_version"] = ""
         state["self_check_at"] = ""
 
-    normalized = normalize_event(event)
-    if normalized in {"init", "migrate"}:
+    if event == "init":
         state["initialized"] = True
-    elif normalized == "doctor" and state["initialized"]:
+    elif event == "doctor" and state["initialized"]:
         state["self_check_version"] = skill_version
         state["self_check_at"] = now_utc
-    elif normalized == "upgrade":
-        state["self_check_version"] = ""
-        state["self_check_at"] = ""
 
     state["skill_version"] = skill_version
-    state["last_event"] = normalized or state["last_event"]
-    state["updated_at"] = now_utc
     ignore_file = marker_file.parent / ".gitignore"
     if not ignore_file.exists() and not ignore_file.is_symlink():
         hook_runtime.write_text_atomic_if_changed(ignore_file, "*\n")

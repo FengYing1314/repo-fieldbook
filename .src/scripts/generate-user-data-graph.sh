@@ -254,8 +254,6 @@ END {
         if (!(src in ids)) continue
 
         t = tok
-        if (index(t, ".claude/skills/repo-fieldbook/") == 1) t = substr(t, 25)
-        else if (index(t, ".claude/repo-fieldbook/") == 1) t = substr(t, 18)
         if (substr(t, 1, 1) == "/") t = substr(t, 2)
         sub(/\.md$/, "", t)
 

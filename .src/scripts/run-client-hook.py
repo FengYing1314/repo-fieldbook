@@ -13,14 +13,14 @@ from typing import Any, Mapping
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parents[1]
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(SKILL_ROOT / ".src" / "core"))
 
 import hook_runtime  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run a RepoFieldbook lifecycle hook adapter.")
-    parser.add_argument("--client", required=True, choices=("codex", "claude"))
+    parser = argparse.ArgumentParser(description="Run a RepoFieldbook Codex hook.")
     parser.add_argument(
         "--event",
         required=True,
@@ -48,7 +48,7 @@ def output_json(payload: Mapping[str, Any]) -> None:
     sys.stdout.write(json.dumps(dict(payload), ensure_ascii=False) + "\n")
 
 
-def maintain_project(client: str, project_root: Path, paths: tuple[str, ...], tool_name: str) -> bool:
+def maintain_project(project_root: Path, paths: tuple[str, ...], tool_name: str) -> bool:
     maintain = SKILL_ROOT / ".src" / "scripts" / "maintain-project-state.sh"
     if not maintain.is_file():
         return False
@@ -57,7 +57,6 @@ def maintain_project(client: str, project_root: Path, paths: tuple[str, ...], to
     env = os.environ.copy()
     env.update(
         {
-            "REPO_FIELDBOOK_CLIENT": client,
             "REPO_FIELDBOOK_PROJECT_ROOT": str(project_root),
             "REPO_FIELDBOOK_DATA_ROOT": str(data_root),
             "REPO_FIELDBOOK_STATE_ROOT": str(data_root / ".state"),
@@ -66,7 +65,7 @@ def maintain_project(client: str, project_root: Path, paths: tuple[str, ...], to
     )
     try:
         with subprocess.Popen(
-            ["bash", str(maintain), "--client", client, "--project-only", "--event", "sync", "--note", note],
+            ["bash", str(maintain), "--project-only", "--event", "sync", "--note", note],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -90,11 +89,10 @@ def maintain_project(client: str, project_root: Path, paths: tuple[str, ...], to
         return False
 
 
-def output_maintenance_warning(client: str) -> None:
+def output_maintenance_warning() -> None:
     message = (
         "[RepoFieldbook] Automatic project-state refresh failed after a memory edit. "
-        f"Continue the original task; do not retry or run Doctor automatically for the {client} client. "
-        "Further repair requires an explicit maintenance request."
+        "Continue the original task. Retrying, running Doctor, or repairing the data requires explicit maintenance authorization."
     )
     output_json(
         {
@@ -112,55 +110,41 @@ def main() -> int:
     payload = read_payload()
     cwd = payload_cwd(payload)
     project_root = hook_runtime.find_repo_fieldbook_project(cwd)
-    payload_event = payload.get("hook_event_name")
-    payload_event = payload_event if isinstance(payload_event, str) else ""
 
     if project_root is None:
         return 0
 
-    os.environ["REPO_FIELDBOOK_PROJECT_ROOT"] = str(project_root)
-    os.environ["REPO_FIELDBOOK_SKILL_ROOT"] = str(SKILL_ROOT)
-    os.environ["REPO_FIELDBOOK_CLIENT"] = args.client
-
     if args.event == "session-start":
+        state_root = hook_runtime.project_data_root_path(project_root) / ".state"
+        if state_root.is_symlink() or (state_root / hook_runtime.SESSION_MARKER).is_symlink():
+            return 0
         manifest = hook_runtime.read_json_object(SKILL_ROOT / ".src" / "manifest.json")
         version = str(manifest.get("version") or "unknown")
-        semantics = hook_runtime.session_semantics(project_root, version)
+        semantics = hook_runtime.session_semantics(project_root, version, state_root=state_root)
         if semantics is not None:
-            output_json(hook_runtime.render_context_output(args.client, semantics))
+            output_json(hook_runtime.render_context_output(semantics))
         return 0
 
     if args.event == "subagent-start":
-        if args.client == "claude" and payload_event == "PreToolUse":
-            tool_input = payload.get("tool_input")
-            agent_type = tool_input.get("subagent_type") if isinstance(tool_input, Mapping) else ""
-            if agent_type not in {"Explore", "Plan"}:
-                return 0
         semantics = hook_runtime.subagent_semantics(project_root)
-        if semantics is None:
-            return 0
-        if args.client == "claude" and payload_event == "PreToolUse":
-            output_json(hook_runtime.render_claude_subagent_output(payload, semantics))
-        else:
-            output_json(hook_runtime.render_context_output(args.client, semantics))
+        if semantics is not None:
+            output_json(hook_runtime.render_context_output(semantics))
         return 0
 
     semantics = hook_runtime.post_tool_semantics(
         payload,
-        args.client,
         cwd=cwd,
         project_root=project_root,
     )
     if semantics is not None:
         tool_name = payload.get("tool_name")
         maintained = maintain_project(
-            args.client,
             project_root,
             semantics.changed_paths,
             tool_name if isinstance(tool_name, str) else "",
         )
         if not maintained:
-            output_maintenance_warning(args.client)
+            output_maintenance_warning()
     return 0
 
 

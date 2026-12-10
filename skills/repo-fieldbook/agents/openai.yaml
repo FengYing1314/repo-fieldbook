@@ -1,6 +1,6 @@
 interface:
   display_name: "RepoFieldbook"
-  short_description: "Maintain project memory and lifecycle workflows"
-  default_prompt: "Use $repo-fieldbook to identify the requested maintenance workflow and carry it out within scope."
+  short_description: "Recall and maintain project memory in Codex"
+  default_prompt: "Use $repo-fieldbook to find the original project decision and check it against current evidence."
 policy:
   allow_implicit_invocation: true

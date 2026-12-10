@@ -1,6 +1,5 @@
 #!/bin/bash
-# Shared structural scanner for RepoFieldbook user data root.
-# Single source for Doctor/Migrate structural checks.
+# Structural checks used by RepoFieldbook Doctor.
 
 set -euo pipefail
 
@@ -10,15 +9,14 @@ source "$SCRIPT_DIR/lib.sh"
 usage() {
   cat <<'USAGE'
 Usage:
-  scan-structure.sh [--root <path>] [--output <path>] [--format <json|text>] [--client <name>] [--require-integration] [--fail-on-drift]
+  scan-structure.sh [--root <path>] [--output <path>] [--format <json|text>] [--require-integration] [--fail-on-drift]
 
 Options:
   --root <path>       Scan root. Default: current user data root
   --output <path>     Output file path. Default: stdout
   --format <fmt>      Output format: json | text. Default: json
   --fail-on-drift     Exit with code 3 when MUST_FIX findings exist
-  --client <name>     auto | codex | claude | both | generic
-  --require-integration  Promote selected-client integration findings to MUST_FIX
+  --require-integration  Promote AGENTS.md integration findings to MUST_FIX
   -h, --help          Show help
 USAGE
 }
@@ -27,7 +25,6 @@ ROOT=""
 OUTPUT="-"
 FORMAT="json"
 FAIL_ON_DRIFT=0
-CLIENT_REQUEST="${REPO_FIELDBOOK_CLIENT:-auto}"
 REQUIRE_INTEGRATION=0
 
 while [[ $# -gt 0 ]]; do
@@ -50,11 +47,6 @@ while [[ $# -gt 0 ]]; do
     --fail-on-drift)
       FAIL_ON_DRIFT=1
       shift
-      ;;
-    --client)
-      [[ $# -ge 2 ]] || { echo "Missing value for --client" >&2; exit 1; }
-      CLIENT_REQUEST="$2"
-      shift 2
       ;;
     --require-integration)
       REQUIRE_INTEGRATION=1
@@ -83,17 +75,10 @@ esac
 
 PROJECT_ROOT="$(project_root)" || exit 1
 PROJECT_ROOT="$(to_posix_path "$PROJECT_ROOT")"
-CLIENT="$(repo_fieldbook_client "$CLIENT_REQUEST" "$SCRIPT_DIR")"
-export REPO_FIELDBOOK_CLIENT="$CLIENT"
 if [[ -z "$ROOT" ]]; then
   ROOT="$(user_data_root)"
 fi
 ROOT="$(to_posix_path "$ROOT")"
-AUTO_MEMORY_FILE=""
-if [[ "$CLIENT" == "claude" || "$CLIENT" == "both" ]]; then
-  AUTO_MEMORY_FILE="$(to_posix_path "$(auto_memory_file)")"
-fi
-
 if [[ "$OUTPUT" != "-" ]]; then
   OUTPUT="$(to_posix_path "$OUTPUT")"
   if [[ "$OUTPUT" != /* ]]; then
@@ -109,12 +94,11 @@ TIMESTAMP="$(runtime_now_utc)"
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
 
-"$PYTHON_BIN" - "$ROOT" "$PROJECT_ROOT" "$SKILL_ROOT" "$SCHEMA_FILE" "$AUTO_MEMORY_FILE" "$FORMAT" "$OUTPUT" "$TIMESTAMP" "$FAIL_ON_DRIFT" "$CLIENT" "$REQUIRE_INTEGRATION" <<'PY'
+"$PYTHON_BIN" - "$ROOT" "$PROJECT_ROOT" "$SKILL_ROOT" "$SCHEMA_FILE" "$FORMAT" "$OUTPUT" "$TIMESTAMP" "$FAIL_ON_DRIFT" "$REQUIRE_INTEGRATION" <<'PY'
 from __future__ import annotations
 
 import importlib.util
 import json
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,13 +128,11 @@ root = Path(sys.argv[1])
 project_root = Path(sys.argv[2])
 skill_root = Path(sys.argv[3])
 schema_file = Path(sys.argv[4])
-memory_file = Path(sys.argv[5]) if sys.argv[5] else None
-fmt = sys.argv[6]
-output = sys.argv[7]
-generated_at = sys.argv[8]
-fail_on_drift = sys.argv[9] == "1"
-client = sys.argv[10]
-require_integration = sys.argv[11] == "1"
+fmt = sys.argv[5]
+output = sys.argv[6]
+generated_at = sys.argv[7]
+fail_on_drift = sys.argv[8] == "1"
+require_integration = sys.argv[9] == "1"
 
 sys.path.insert(0, str(skill_root / ".src" / "core"))
 from hook_runtime import write_text_atomic_if_changed
@@ -181,31 +163,10 @@ for item in schema.get("critical_files", []):
         continue
     critical_files.append((root / target, skill_root / template))
 
-system_skill_file = skill_root / "SKILL.md"
-memory_start_marker = str(schema.get("memory", {}).get("start_marker", "<!-- repo-fieldbook:auto-memory:start -->"))
-memory_end_marker = str(schema.get("memory", {}).get("end_marker", "<!-- repo-fieldbook:auto-memory:end -->"))
-memory_guidance_line = str(
-    schema.get("memory", {}).get(
-        "guidance_line",
-        "- Guidance: When a request involves knowledge retention, structural checks, version migration, or complex task decomposition, prefer invoking the `repo-fieldbook` skill.",
-    )
-)
+skill_file = skill_root / "skills" / "repo-fieldbook" / "SKILL.md"
 instructions_cfg = schema.get("instructions") if isinstance(schema.get("instructions"), dict) else {}
 instruction_start_marker = str(instructions_cfg.get("start_marker", "<!-- repo-fieldbook:instructions:start -->"))
 instruction_end_marker = str(instructions_cfg.get("end_marker", "<!-- repo-fieldbook:instructions:end -->"))
-integrations_cfg = schema.get("integrations") if isinstance(schema.get("integrations"), dict) else {}
-selected_integrations = ["claude", "codex"] if client == "both" else ([client] if client in {"claude", "codex"} else [])
-instruction_required_files = []
-check_auto_memory = False
-for integration_name in selected_integrations:
-    integration = integrations_cfg.get(integration_name, {})
-    if not isinstance(integration, dict):
-        continue
-    instruction_required_files.extend(
-        str(item) for item in integration.get("instruction_files", []) if isinstance(item, str) and item
-    )
-    check_auto_memory = check_auto_memory or bool(integration.get("auto_memory"))
-instruction_required_files = list(dict.fromkeys(instruction_required_files))
 integration_severity = "MUST_FIX" if require_integration else "SHOULD_FIX"
 
 
@@ -239,43 +200,6 @@ def read_text_normalized(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
 
 
-def has_memory_guidance(block: str) -> bool:
-    for raw_line in block.splitlines():
-        line = raw_line.strip()
-        if line == memory_guidance_line:
-            return True
-        lower = line.lower()
-        if lower.startswith("- guidance:") and "repo-fieldbook" in lower and "skill" in lower:
-            if "when a request involves" in lower or "when needs involve" in lower:
-                return True
-    return False
-
-
-def load_json(path: Path) -> tuple[dict | None, str | None]:
-    if not path.exists():
-        return None, None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except Exception as exc:  # noqa: BLE001
-        return None, str(exc)
-    if not isinstance(data, dict):
-        return None, "root must be a JSON object"
-    return data, None
-
-
-def extract_repo_fieldbook_memory_block(text: str) -> str:
-    pattern = re.compile(
-        re.escape(memory_start_marker) + r"(.*?)" + re.escape(memory_end_marker),
-        flags=re.DOTALL,
-    )
-    m = pattern.search(text)
-    if not m:
-        return text
-    return m.group(0)
-
-
-
-
 if not root.exists():
     add_finding(
         "STR-001", "MUST_FIX", "missing_root", root,
@@ -283,12 +207,17 @@ if not root.exists():
         "Run init to initialize the RepoFieldbook project in this repository.",
     )
 
-skill_file = system_skill_file
 if not skill_file.is_file():
     add_finding(
         "STR-003", "MUST_FIX", "missing_skill_file", skill_file,
-        "SKILL.md not found in skill root directory.",
-        "Ensure the RepoFieldbook skill or plugin installation contains its tracked root SKILL.md.",
+        "Codex plugin skill is missing.",
+        "Ensure the RepoFieldbook plugin installation contains skills/repo-fieldbook/SKILL.md.",
+    )
+elif core_module.load_skill_description(skill_file) is None:
+    add_finding(
+        "STR-901", "MUST_FIX", "scanner_template_missing", skill_file,
+        "Plugin skill description is missing or invalid.",
+        "Fix the plugin installation or update to a complete version, then retry.",
     )
 
 state_file = root / "state.md"
@@ -305,7 +234,7 @@ for d in required_dirs:
         add_finding(
             "STR-002", "MUST_FIX", "missing_directory", p,
             f"Missing required directory: {d}/",
-            "Run init or migrate to restore the directory structure, then re-run doctor.",
+            "Run init to restore the directory structure, then re-run doctor.",
         )
 
 for d in optional_dirs:
@@ -314,7 +243,7 @@ for d in optional_dirs:
         add_finding(
             "STR-003", "INFO", "missing_optional_directory", p,
             f"Optional directory not found: {d}/",
-            "Run init or migrate to create the directory, or ignore if not needed.",
+            "Run init if the project needs this optional directory.",
         )
 
 for target, template in critical_files:
@@ -322,7 +251,7 @@ for target, template in critical_files:
         add_finding(
             "STR-201", "SHOULD_FIX", "missing_seed_file", target,
             "Default seed file is missing.",
-            "Run migrate to add missing defaults without replacing customized files.",
+            "Run init to add missing defaults and preserve customized files.",
         )
         continue
     if not template.is_file():
@@ -335,71 +264,56 @@ for target, template in critical_files:
     # Seed files become project-owned after creation. Customized content is not
     # drift and must never be graded as damage.
 
-system_skill_description = core_module.load_skill_description(system_skill_file)
-if system_skill_description is None:
-    add_finding(
-        "STR-901", "MUST_FIX", "scanner_template_missing", system_skill_file,
-        "System skill description is missing or invalid.",
-        "Fix the skill installation or update to a complete version, then retry.",
-    )
-elif check_auto_memory:
-    assert memory_file is not None
-    if not memory_file.is_file():
+def scan_instruction_file(expected_routes: list[str]) -> Path | None:
+    try:
+        target = core_module.project_instruction_file(project_root)
+        readable_target = target.resolve()
+        readable_target.relative_to(project_root.resolve())
+    except (OSError, ValueError, RuntimeError) as exc:
         add_finding(
-            "STR-501", integration_severity, "missing_memory_file", memory_file,
-            "Claude Code auto memory entry MEMORY.md is missing.",
-            "Run init/migrate/doctor to create the RepoFieldbook guidance block under the active Claude config directory.",
+            "STR-704", integration_severity, "unsafe_instruction_path", project_root,
+            f"Cannot inspect the active Codex instruction file: {exc}",
+            "Verify the Codex instruction path before checking or synchronizing its routing block.",
+        )
+        return None
+
+    if not readable_target.is_file():
+        add_finding(
+            "STR-701", integration_severity, "missing_instruction_file", target,
+            f"{target.name} is missing the RepoFieldbook short routing block.",
+            f"Run sync-instructions to add the RepoFieldbook How To Use block to {target.name}.",
+        )
+        return target
+
+    block = None
+    try:
+        raw_instructions = readable_target.read_bytes()
+        span = core_module.managed_block_span(raw_instructions, instruction_start_marker, instruction_end_marker)
+        if span is not None:
+            block = raw_instructions[span[0]:span[1]].decode("utf-8").replace("\r\n", "\n").rstrip("\n")
+    except (OSError, ValueError):
+        pass
+    if block is None:
+        add_finding(
+            "STR-702", integration_severity, "instruction_block_malformed", target,
+            f"{target.name} is missing a valid RepoFieldbook routing marker block.",
+            "Run sync-instructions to insert a valid block. Fix duplicated or unpaired markers first.",
         )
     else:
-        memory_text = read_text_normalized(memory_file)
-        memory_block = extract_repo_fieldbook_memory_block(memory_text)
-        if system_skill_description not in memory_block or not has_memory_guidance(memory_block):
-            add_finding(
-                "STR-502", integration_severity, "memory_content_drift", memory_file,
-                "MEMORY.md is missing the RepoFieldbook description, or its content is not aligned with the skill description.",
-                "Run init/migrate/doctor to align MEMORY.md under the active Claude config directory with the current RepoFieldbook skill guidance.",
-            )
-
-# Project instruction files must expose the short RepoFieldbook routing block.
-# This is the system-prompt entry point for agents that do not load the skill
-# before reading repository instructions.
-expected_routes = core_module.instruction_routes(root, project_root)
-if root.exists() and expected_routes:
-    for instruction_file in instruction_required_files:
-        target = project_root / instruction_file
-        target_mode = "codex" if instruction_file == "AGENTS.md" else "claude"
-        if not target.is_file():
-            add_finding(
-                "STR-701", integration_severity, "missing_instruction_file", target,
-                "Project instruction file is missing the RepoFieldbook short routing block.",
-                f"Run sync-instructions --target {target_mode} to add the RepoFieldbook How To Use block to {instruction_file}.",
-            )
-            continue
-
-        block = None
-        try:
-            raw_instructions = target.read_bytes()
-            span = core_module.managed_block_span(raw_instructions, instruction_start_marker, instruction_end_marker)
-            if span is not None:
-                block = raw_instructions[span[0]:span[1]].decode("utf-8").replace("\r\n", "\n").rstrip("\n")
-        except (OSError, ValueError):
-            pass
-        if block is None:
-            add_finding(
-                "STR-702", integration_severity, "instruction_block_malformed", target,
-                "Project instruction file is missing or has a malformed RepoFieldbook routing marker block.",
-                f"Run sync-instructions --target {target_mode} to insert a valid block. If markers are duplicated or unpaired, fix them manually first.",
-            )
-            continue
-
-        assert block is not None
-        expected_block = core_module.instruction_block(expected_routes, instruction_start_marker, instruction_end_marker).rstrip("\n")
+        expected_block = core_module.instruction_block(
+            expected_routes, instruction_start_marker, instruction_end_marker,
+        ).rstrip("\n")
         if block != expected_block:
             add_finding(
                 "STR-703", integration_severity, "instruction_content_drift", target,
-                "Project instruction file RepoFieldbook routing block is missing required short-route content.",
-                f"Run sync-instructions --target {target_mode} to refresh the block from current pipeline routes.",
+                f"The {target.name} routing block differs from current pipeline routes.",
+                "Run sync-instructions to refresh the block from current pipeline routes.",
             )
+    return target
+
+
+expected_routes = core_module.instruction_routes(root, project_root)
+instruction_file = scan_instruction_file(expected_routes) if root.exists() and expected_routes else None
 
 # Check for inline graph in state.md (should be a reference pointer, not full content).
 if state_file.is_file():
@@ -408,7 +322,7 @@ if state_file.is_file():
         add_finding(
             "STR-601", "SHOULD_FIX", "state_inline_graph", state_file,
             "state.md contains inline mermaid graph. Graph should be a reference to .state/repo-fieldbook-user-data-graph.md.",
-            "Run migrate or doctor to regenerate state.md with graph reference pointer.",
+            "Run doctor to regenerate state.md with a graph reference.",
         )
 
 must_fix = sum(1 for f in findings if f.severity == "MUST_FIX")
@@ -426,12 +340,11 @@ flags = {
     "has_missing_directories": any(f.finding_id == "STR-002" for f in findings),
     "has_missing_critical_files": any(f.finding_id == "STR-201" for f in findings),
     "has_critical_file_drift": any(f.finding_id == "STR-202" for f in findings),
-    "has_missing_memory_file": any(f.finding_id == "STR-501" for f in findings),
-    "has_memory_content_drift": any(f.finding_id == "STR-502" for f in findings),
     "has_state_inline_graph": any(f.finding_id == "STR-601" for f in findings),
     "has_missing_instruction_file": any(f.finding_id == "STR-701" for f in findings),
     "has_instruction_block_malformed": any(f.finding_id == "STR-702" for f in findings),
     "has_instruction_content_drift": any(f.finding_id == "STR-703" for f in findings),
+    "has_unsafe_instruction_path": any(f.finding_id == "STR-704" for f in findings),
 }
 
 report = {
@@ -441,9 +354,9 @@ report = {
     "root": str(root),
     "project_root": str(project_root),
     "skill_root": str(skill_root),
-    "client": client,
+    "client": "codex",
+    "instruction_file": instruction_file.name if instruction_file is not None else "",
     "require_integration": require_integration,
-    "auto_memory_file": str(memory_file) if memory_file is not None else "",
     "summary": {
         "must_fix_count": must_fix,
         "should_fix_count": should_fix,

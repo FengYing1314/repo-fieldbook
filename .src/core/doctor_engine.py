@@ -65,27 +65,15 @@ def _yes_no(v: object) -> str:
     return "yes" if bool(v) else "no"
 
 
-def _next_step(must_fix: list[Finding], schema: dict[str, Any]) -> tuple[str, bool, bool, bool]:
+def _next_step(findings: list[Finding], schema: dict[str, Any]) -> str:
     doctor_cfg = schema.get("doctor") if isinstance(schema.get("doctor"), dict) else {}
     next_cfg = doctor_cfg.get("next_step") if isinstance(doctor_cfg.get("next_step"), dict) else {}
-    migrate_categories = {str(x) for x in next_cfg.get("migrate_categories", [])}
-    sync_instruction_categories = {str(x) for x in next_cfg.get("sync_instructions_categories", [])}
-    upgrade_categories = {str(x) for x in next_cfg.get("upgrade_categories", [])}
-
-    has_migrate = any(f.category in migrate_categories for f in must_fix)
-    has_sync_instructions = any(f.category in sync_instruction_categories for f in must_fix)
-    has_upgrade = any(f.category in upgrade_categories for f in must_fix)
-
-    if must_fix:
-        if has_migrate:
-            return "migrate", has_migrate, has_upgrade, has_sync_instructions
-        if has_sync_instructions:
-            return "sync-instructions", has_migrate, has_upgrade, has_sync_instructions
-        if has_upgrade:
-            return "upgrade", has_migrate, has_upgrade, has_sync_instructions
-        return "self-improve", has_migrate, has_upgrade, has_sync_instructions
-
-    return "none", has_migrate, has_upgrade, has_sync_instructions
+    categories = {finding.category for finding in findings}
+    if categories.intersection(next_cfg.get("init_categories", [])):
+        return "init"
+    if categories.intersection(next_cfg.get("sync_instructions_categories", [])):
+        return "sync-instructions"
+    return "none"
 
 
 def _build_report(
@@ -103,10 +91,7 @@ def _build_report(
     should_fix: list[Finding],
     info: list[Finding],
     flags: dict[str, Any],
-    has_migrate_must_fix: bool,
-    has_upgrade_must_fix: bool,
-    has_sync_instructions_must_fix: bool,
-    client: str,
+    instruction_file: str,
     require_integration: bool,
 ) -> str:
     if graph_stats["unresolved"] == 0:
@@ -122,7 +107,7 @@ def _build_report(
     lines.append(f"- Check time: {check_time}")
     lines.append(f"- Project root: `{project_root}`")
     lines.append(f"- Data root: `{user_root}`")
-    lines.append(f"- Client integration: `{client}` ({'required' if require_integration else 'advisory'})")
+    lines.append(f"- Client integration: `codex` ({'required' if require_integration else 'advisory'})")
     lines.append("")
     lines.append("## 1) Executive Summary")
     lines.append(f"- Overall status: {status}")
@@ -161,54 +146,34 @@ def _build_report(
         for i, f in enumerate(should_fix, start=1):
             lines.append(f"{i}. [{f.finding_id}] {f.message} (`{f.path}`)")
     lines.append("")
-    lines.append("## 4) Migration & Structure Check")
+    lines.append("## 4) Structure Check")
     lines.append(f"- Missing required dirs: {_yes_no(flags.get('has_missing_directories'))}")
     lines.append(f"- Critical file drift: {_yes_no(flags.get('has_critical_file_drift'))}")
-    if client in {"claude", "both"}:
-        lines.append(
-            f"- Claude MEMORY.md missing/drifted: {_yes_no(flags.get('has_missing_memory_file') or flags.get('has_memory_content_drift'))}"
-        )
-    lines.append(
-        f"- Instruction files missing/drifted: {_yes_no(flags.get('has_missing_instruction_file') or flags.get('has_instruction_block_malformed') or flags.get('has_instruction_content_drift'))}"
-    )
+    instruction_issue = any(flags.get(key) for key in (
+        "has_missing_instruction_file", "has_instruction_block_malformed",
+        "has_instruction_content_drift", "has_unsafe_instruction_path",
+    ))
+    lines.append(f"- Instruction files missing/drifted: {_yes_no(instruction_issue)}")
     lines.append(f"- state.md inline graph: {_yes_no(flags.get('has_state_inline_graph'))}")
-    lines.append(f"- Suggested action: `{next_step if next_step in {'migrate', 'upgrade', 'sync-instructions', 'self-improve'} else 'none'}`")
     lines.append("")
     lines.append("## 5) Action Plan")
-    if must_fix and has_migrate_must_fix:
-        lines.append("1. Run `migrate` to complete structure migration and align key files.")
-        lines.append("2. Re-run `doctor` to confirm MUST_FIX count is zero.")
-        lines.append("3. If SHOULD_FIX/INFO remain, fix them by priority.")
-    elif must_fix and has_upgrade_must_fix:
-        lines.append("1. Run `upgrade` to update skill source code.")
-        lines.append("2. Re-run `doctor` to confirm MUST_FIX count is zero.")
-        lines.append("3. If structure migration issues appear later, run `migrate`.")
-    elif must_fix and has_sync_instructions_must_fix:
-        if client == "codex":
-            instruction_target = "AGENTS.md"
-        elif client == "claude":
-            instruction_target = "CLAUDE.md"
-        elif client == "both":
-            instruction_target = "CLAUDE.md and AGENTS.md"
-        else:
-            instruction_target = "the selected instruction file(s)"
+    if next_step == "init":
+        lines.append("1. Run `init` to restore missing structure and defaults.")
+        lines.append("2. Re-run `doctor` to verify the project.")
+    elif next_step == "sync-instructions":
+        lines.append("1. Fix duplicate or unpaired markers before synchronizing.")
         lines.append(
-            f"1. Run `sync-instructions` to write the RepoFieldbook short routing block into {instruction_target}."
+            f"2. Run `sync-instructions` to write the RepoFieldbook short routing block into {instruction_file}."
         )
-        lines.append("2. Re-run `doctor` to confirm MUST_FIX count is zero.")
-        lines.append("3. If marker pairs are malformed, fix duplicate/unpaired markers manually first.")
+        lines.append("3. Re-run `doctor` to verify the project.")
     elif must_fix:
-        lines.append("1. Fix MUST_FIX items per report (frontmatter/broken links/MEMORY/instructions). No need to run `migrate` first.")
+        lines.append("1. Resolve the MUST_FIX findings identified in this report.")
         lines.append("2. Re-run `doctor` to confirm MUST_FIX count is zero.")
-        lines.append("3. If migration issues appear later (deprecated paths/file drift), run `migrate`.")
     elif should_fix or info:
-        lines.append("1. Fix SHOULD_FIX items to maintain long-term spec compliance.")
-        lines.append("2. Re-run `doctor` to confirm status is PASS.")
-        lines.append("3. Capture effective fixes via `self-improve`.")
+        lines.append("1. Review SHOULD_FIX and INFO findings within the requested maintenance scope.")
+        lines.append("2. Re-run `doctor` after making changes.")
     else:
         lines.append("1. No structural fixes needed.")
-        lines.append("2. Continue using self-improve as usual.")
-        lines.append("3. Re-run doctor after next upgrade.")
     lines.append("")
     lines.append("## 6) Findings Detail (Appendix)")
     lines.append("| ID | Severity | Category | File/Path | Rule Source | Issue | Recommendation |")
@@ -267,7 +232,7 @@ def run(argv: list[str]) -> int:
     frontmatter = _load_json(frontmatter_file)
     schema = _load_json(schema_file)
     graph_stats, unresolved_links = _parse_graph(graph_file)
-    client = str(scan.get("client") or "generic")
+    instruction_file = "AGENTS.override.md" if scan.get("instruction_file") == "AGENTS.override.md" else "AGENTS.md"
     require_integration = bool(scan.get("require_integration"))
 
     findings: list[Finding] = []
@@ -330,8 +295,8 @@ def run(argv: list[str]) -> int:
                 category="short_term_due_refine",
                 path=str(path.relative_to(data_root)),
                 rule_source=".src/references/short-term.md",
-                message=f"Short-term item due for refine (created {created}, {days_overdue}d overdue). Promote or delete.",
-                recommendation="Run refine tool to review short-term items",
+                message=f"Short-term item due for refine (created {created}, {days_overdue}d overdue).",
+                recommendation="Review this short-term item when the user requests refinement",
             )
         )
 
@@ -339,21 +304,13 @@ def run(argv: list[str]) -> int:
     should_fix = [f for f in findings if f.severity == "SHOULD_FIX"]
     info = [f for f in findings if f.severity == "INFO"]
 
-    next_step, has_migrate_must_fix, has_upgrade_must_fix, has_sync_instructions_must_fix = _next_step(must_fix, schema)
-
     if must_fix:
         status = "FAIL"
     elif should_fix or info:
         status = "PASS_WITH_WARNINGS"
-        if any(f.category == "missing_seed_file" for f in should_fix):
-            next_step = "migrate"
-        elif any(f.category.startswith("missing_instruction") or f.category.startswith("instruction_") for f in should_fix):
-            next_step = "sync-instructions"
-        else:
-            next_step = "self-improve"
     else:
         status = "PASS"
-        next_step = "none"
+    next_step = _next_step(must_fix or should_fix or info, schema)
 
     flags = scan.get("flags", {}) if isinstance(scan.get("flags"), dict) else {}
 
@@ -371,10 +328,7 @@ def run(argv: list[str]) -> int:
         should_fix=should_fix,
         info=info,
         flags=flags,
-        has_migrate_must_fix=has_migrate_must_fix,
-        has_upgrade_must_fix=has_upgrade_must_fix,
-        has_sync_instructions_must_fix=has_sync_instructions_must_fix,
-        client=client,
+        instruction_file=instruction_file,
         require_integration=require_integration,
     )
     write_text_atomic_if_changed(report_file, report_text)
@@ -387,7 +341,7 @@ def run(argv: list[str]) -> int:
         "next_step": next_step,
         "project_root": project_root,
         "data_root": user_root,
-        "client": client,
+        "client": "codex",
         "require_integration": require_integration,
         "report_file": str(report_file),
         "scan_file": str(scan_file),

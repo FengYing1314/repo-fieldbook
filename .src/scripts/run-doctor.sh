@@ -14,13 +14,7 @@ Usage:
 Options:
   --root <path>             Scan root. Default: current user data root
   --state-dir <path>        Runtime state dir. Default: REPO_FIELDBOOK_STATE_ROOT or <root>/.state
-  --report <path>           Markdown report path. Default: <state-dir>/repo-fieldbook-doctor-report.md
-  --summary-json <path>     Summary json path. Default: <state-dir>/repo-fieldbook-doctor-summary.json
-  --scan-output <path>      Structure scan json path. Default: <state-dir>/repo-fieldbook-structure-scan.json
-  --frontmatter-output <path> Frontmatter scan json path. Default: <state-dir>/repo-fieldbook-frontmatter-scan.json
-  --graph-output <path>     Graph markdown path. Default: <state-dir>/repo-fieldbook-user-data-graph.md
-  --client <name>           auto | codex | claude | both | generic
-  --require-integration     Treat missing selected-client integration as MUST_FIX
+  --require-integration     Treat missing AGENTS.md integration as MUST_FIX
   --skip-maintain-state     Skip maintain-project-state after report generation
   --strict                  Exit 3 when final status is FAIL
   -h, --help                Show help
@@ -29,14 +23,8 @@ USAGE
 
 ROOT=""
 STATE_DIR=""
-REPORT=""
-SUMMARY_JSON=""
-SCAN_OUTPUT=""
-FRONTMATTER_OUTPUT=""
-GRAPH_OUTPUT=""
 SKIP_MAINTAIN_STATE=0
 STRICT_MODE=0
-CLIENT_REQUEST="${REPO_FIELDBOOK_CLIENT:-auto}"
 REQUIRE_INTEGRATION=0
 
 while [[ $# -gt 0 ]]; do
@@ -51,39 +39,9 @@ while [[ $# -gt 0 ]]; do
       STATE_DIR="$2"
       shift 2
       ;;
-    --report)
-      [[ $# -ge 2 ]] || { echo "Missing value for --report" >&2; exit 1; }
-      REPORT="$2"
-      shift 2
-      ;;
-    --summary-json)
-      [[ $# -ge 2 ]] || { echo "Missing value for --summary-json" >&2; exit 1; }
-      SUMMARY_JSON="$2"
-      shift 2
-      ;;
-    --scan-output)
-      [[ $# -ge 2 ]] || { echo "Missing value for --scan-output" >&2; exit 1; }
-      SCAN_OUTPUT="$2"
-      shift 2
-      ;;
-    --frontmatter-output)
-      [[ $# -ge 2 ]] || { echo "Missing value for --frontmatter-output" >&2; exit 1; }
-      FRONTMATTER_OUTPUT="$2"
-      shift 2
-      ;;
-    --graph-output)
-      [[ $# -ge 2 ]] || { echo "Missing value for --graph-output" >&2; exit 1; }
-      GRAPH_OUTPUT="$2"
-      shift 2
-      ;;
     --skip-maintain-state)
       SKIP_MAINTAIN_STATE=1
       shift
-      ;;
-    --client)
-      [[ $# -ge 2 ]] || { echo "Missing value for --client" >&2; exit 1; }
-      CLIENT_REQUEST="$2"
-      shift 2
       ;;
     --require-integration)
       REQUIRE_INTEGRATION=1
@@ -105,9 +63,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-CLIENT="$(repo_fieldbook_client "$CLIENT_REQUEST" "$SCRIPT_DIR")"
-export REPO_FIELDBOOK_CLIENT="$CLIENT"
-
 PROJECT_ROOT="$(project_root)" || exit 1
 PROJECT_ROOT="$(to_posix_path "$PROJECT_ROOT")"
 validate_project_root "$PROJECT_ROOT"
@@ -117,24 +72,26 @@ export REPO_FIELDBOOK_DATA_ROOT="$ROOT"
 STATE_DIR="$(resolve_output_path "$STATE_DIR" "$(state_root)" "$PROJECT_ROOT")"
 export REPO_FIELDBOOK_STATE_ROOT="$STATE_DIR"
 
-resolve_path() {
-  resolve_output_path "$1" "$2" "$PROJECT_ROOT"
-}
+REPORT="$STATE_DIR/repo-fieldbook-doctor-report.md"
+SUMMARY_JSON="$STATE_DIR/repo-fieldbook-doctor-summary.json"
+SCAN_OUTPUT="$STATE_DIR/repo-fieldbook-structure-scan.json"
+FRONTMATTER_OUTPUT="$STATE_DIR/repo-fieldbook-frontmatter-scan.json"
+GRAPH_OUTPUT="$STATE_DIR/repo-fieldbook-user-data-graph.md"
 
-REPORT="$(resolve_path "$REPORT" "$STATE_DIR/repo-fieldbook-doctor-report.md")"
-SUMMARY_JSON="$(resolve_path "$SUMMARY_JSON" "$STATE_DIR/repo-fieldbook-doctor-summary.json")"
-SCAN_OUTPUT="$(resolve_path "$SCAN_OUTPUT" "$STATE_DIR/repo-fieldbook-structure-scan.json")"
-FRONTMATTER_OUTPUT="$(resolve_path "$FRONTMATTER_OUTPUT" "$STATE_DIR/repo-fieldbook-frontmatter-scan.json")"
-GRAPH_OUTPUT="$(resolve_path "$GRAPH_OUTPUT" "$STATE_DIR/repo-fieldbook-user-data-graph.md")"
+SKILL_ROOT="$(skill_root_from_script "$SCRIPT_DIR")"
+MAINTAIN_SCRIPT="$SCRIPT_DIR/maintain-project-state.sh"
+OUTPUTS=("$REPORT" "$SUMMARY_JSON" "$SCAN_OUTPUT" "$FRONTMATTER_OUTPUT" "$GRAPH_OUTPUT")
+if [[ "$SKIP_MAINTAIN_STATE" -eq 0 && -x "$MAINTAIN_SCRIPT" ]]; then
+  OUTPUTS+=("$ROOT/state.md" "$STATE_DIR/.maintain.lock"
+    --directories "$ROOT"/{maxims,decisions,knowledge,pipelines} "$ROOT"/short-term/{maxims,decisions,knowledge,pipelines})
+fi
+guard_lifecycle_paths "$SKILL_ROOT" "$ROOT" "$STATE_DIR" "${OUTPUTS[@]}"
 
 ensure_state_dir "$STATE_DIR" >/dev/null
-mkdir -p "$(dirname "$REPORT")" "$(dirname "$SUMMARY_JSON")" "$(dirname "$SCAN_OUTPUT")" "$(dirname "$FRONTMATTER_OUTPUT")" "$(dirname "$GRAPH_OUTPUT")"
 
 SCAN_SCRIPT="$SCRIPT_DIR/scan-structure.sh"
 FRONTMATTER_SCRIPT="$SCRIPT_DIR/check-frontmatter.sh"
 GRAPH_SCRIPT="$SCRIPT_DIR/generate-user-data-graph.sh"
-MAINTAIN_SCRIPT="$SCRIPT_DIR/maintain-project-state.sh"
-SKILL_ROOT="$(skill_root_from_script "$SCRIPT_DIR")"
 SCHEMA_FILE="$SKILL_ROOT/.src/core/schema.json"
 DOCTOR_ENGINE="$SKILL_ROOT/.src/core/doctor_engine.py"
 
@@ -143,7 +100,7 @@ DOCTOR_ENGINE="$SKILL_ROOT/.src/core/doctor_engine.py"
 [[ -x "$GRAPH_SCRIPT" ]] || { echo "Missing executable: $GRAPH_SCRIPT" >&2; exit 1; }
 [[ -f "$DOCTOR_ENGINE" ]] || { echo "Missing core engine: $DOCTOR_ENGINE" >&2; exit 1; }
 
-SCAN_ARGS=(--root "$ROOT" --format json --output "$SCAN_OUTPUT" --client "$CLIENT")
+SCAN_ARGS=(--root "$ROOT" --format json --output "$SCAN_OUTPUT")
 if [[ "$REQUIRE_INTEGRATION" -eq 1 ]]; then
   SCAN_ARGS+=(--require-integration)
 fi
@@ -164,11 +121,11 @@ SUMMARY_INFO="$(json_get_value "$SUMMARY_JSON" "info" "0")"
 SUMMARY_NEXT="$(json_get_value "$SUMMARY_JSON" "next_step" "none")"
 
 if [[ "$SKIP_MAINTAIN_STATE" -eq 0 && -x "$MAINTAIN_SCRIPT" ]]; then
-  bash "$MAINTAIN_SCRIPT" --client "$CLIENT" --event doctor --note "doctor summary: status=$SUMMARY_STATUS, must_fix=$SUMMARY_MUST_FIX, should_fix=$SUMMARY_SHOULD_FIX, info=$SUMMARY_INFO, next=$SUMMARY_NEXT" >/dev/null || true
+  bash "$MAINTAIN_SCRIPT" --event doctor --note "doctor summary: status=$SUMMARY_STATUS, must_fix=$SUMMARY_MUST_FIX, should_fix=$SUMMARY_SHOULD_FIX, info=$SUMMARY_INFO, next=$SUMMARY_NEXT" >/dev/null || true
 fi
 
 echo "✅ Doctor completed"
-echo "  - client: $CLIENT"
+echo "  - client: codex"
 echo "  - status: $SUMMARY_STATUS"
 echo "  - must_fix: $SUMMARY_MUST_FIX"
 echo "  - should_fix: $SUMMARY_SHOULD_FIX"
@@ -178,7 +135,7 @@ echo "  - summary: $SUMMARY_JSON"
 
 MARKER_SCRIPT="$SCRIPT_DIR/repo-fieldbook-session-marker.sh"
 if [[ "$SUMMARY_STATUS" != "FAIL" && -f "$MARKER_SCRIPT" ]]; then
-  bash "$MARKER_SCRIPT" --client "$CLIENT" --mode record --event doctor || true
+  bash "$MARKER_SCRIPT" --event doctor || true
 fi
 
 if [[ "$STRICT_MODE" -eq 1 && "$SUMMARY_STATUS" == "FAIL" ]]; then

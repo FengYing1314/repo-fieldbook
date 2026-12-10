@@ -22,7 +22,7 @@ class ShortTermTests(RepoFieldbookTestCase):
         )
 
     def doctor(self, *, check: bool = True):
-        return self.run_script("run-doctor.sh", "--client", "codex", "--strict", check=check)
+        return self.run_script("run-doctor.sh", "--strict", check=check)
 
     def test_expiration_agrees_for_quoted_dates_and_exact_seed_tags(self) -> None:
         self.note("quoted", 7, quote='"')
@@ -32,7 +32,7 @@ class ShortTermTests(RepoFieldbookTestCase):
         self.note("fresh", 0)
 
         self.doctor()
-        hook = self.hook("codex", "session-start", self.fixture("codex-session-start.json"))
+        hook = self.hook("session-start", self.fixture("codex-session-start.json"))
         self.assertIn("2 of 3 short-term item(s)", json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"])
         state = (self.data / "state.md").read_text(encoding="utf-8")
         self.assertIn("- Total: 3\n", state)

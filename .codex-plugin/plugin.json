@@ -1,7 +1,7 @@
 {
   "name": "repo-fieldbook",
-  "version": "2.0.0",
-  "description": "Project memory and reusable workflows for coding agents.",
+  "version": "3.0.0",
+  "description": "Project memory and reusable workflows for Codex.",
   "author": {
     "name": "FengYing1314",
     "url": "https://github.com/FengYing1314"
@@ -13,14 +13,13 @@
     "knowledge",
     "memory",
     "workflow",
-    "codex",
-    "claude-code"
+    "codex"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "RepoFieldbook",
     "shortDescription": "Structured project memory and workflow routing",
-    "longDescription": "Use project-local knowledge, decisions, maxims, short-term notes, and reusable pipelines from Codex or Claude Code through one shared runtime.",
+    "longDescription": "Recall project decisions and verified facts, use existing project workflows, or maintain RepoFieldbook data within the requested scope in Codex.",
     "developerName": "FengYing1314",
     "category": "Productivity",
     "capabilities": [

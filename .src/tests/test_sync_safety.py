@@ -1,20 +1,16 @@
 from __future__ import annotations
 
-import contextlib
-import io
 import os
-import signal
-import subprocess
-import sys
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
-from support import RepoFieldbookTestCase, SCRIPTS_ROOT, repo_fieldbook_core, tree_snapshot, write_text
+from support import RepoFieldbookTestCase, repo_fieldbook_core, tree_snapshot, write_text
 
 
 class SyncSafetyTests(RepoFieldbookTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.init("codex")
+        self.init()
         self.data_root = self.project / ".repo-fieldbook"
 
     def deny_directory_write(self, directory):
@@ -33,7 +29,7 @@ class SyncSafetyTests(RepoFieldbookTestCase):
         write_text(self.project / relative_root / pipeline, "Custom workflow.\n")
 
         self.run_script(
-            "sync-instructions.sh", "--client", "codex",
+            "sync-instructions.sh",
             extra_env={"REPO_FIELDBOOK_DATA_ROOT": relative_root},
         )
 
@@ -42,7 +38,7 @@ class SyncSafetyTests(RepoFieldbookTestCase):
         self.assertNotIn("`.repo-fieldbook/pipelines/", guidance)
 
     def test_unchanged_read_only_target_does_not_block_another_update(self) -> None:
-        read_only = self.project / "shared" / "CLAUDE.md"
+        read_only = self.project / "shared" / "AGENTS.md"
         block = repo_fieldbook_core.instruction_block(repo_fieldbook_core.instruction_routes(self.data_root))
         write_text(read_only, block)
         read_only.parent.chmod(0o555)
@@ -62,7 +58,7 @@ class SyncSafetyTests(RepoFieldbookTestCase):
 
     def test_changed_read_only_target_rejects_every_write(self) -> None:
         first = self.project / "AGENTS.md"
-        second = self.project / "shared" / "CLAUDE.md"
+        second = self.project / "shared" / "AGENTS.md"
         write_text(first, "First user instructions\n")
         write_text(second, "Second user instructions\n")
         before = tree_snapshot(self.project)
@@ -74,13 +70,13 @@ class SyncSafetyTests(RepoFieldbookTestCase):
         self.assertEqual(tree_snapshot(self.project), before)
 
     def test_parent_and_child_targets_reject_both_orders_without_writes(self) -> None:
-        parent = self.project / "new-file"
+        parent = self.project / "AGENTS.md"
         child = parent / "AGENTS.md"
         for targets in ([parent, child], [child, parent]):
             with self.subTest(targets=targets):
                 before = tree_snapshot(self.project)
                 arguments = [argument for target in targets for argument in ("--file", str(target))]
-                result = self.run_script("sync-instructions.sh", "--client", "codex", *arguments, check=False)
+                result = self.run_script("sync-instructions.sh", *arguments, check=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("parent directory", result.stderr)
                 self.assertIn("No instruction files were written", result.stderr)
@@ -91,69 +87,149 @@ class SyncSafetyTests(RepoFieldbookTestCase):
         actual.mkdir()
         alias = self.project / "alias"
         alias.symlink_to(actual, target_is_directory=True)
-        parent = actual / "new-file"
-        child = alias / "new-file" / "AGENTS.md"
+        parent = actual / "AGENTS.md"
+        child = alias / "AGENTS.md" / "AGENTS.override.md"
         before = tree_snapshot(self.project)
         with self.assertRaises(repo_fieldbook_core.InstructionSyncError):
             repo_fieldbook_core.sync_instruction_targets(self.data_root, [child, parent])
         self.assertEqual(tree_snapshot(self.project), before)
 
-    def run_sync_python(self, target, popen):
-        source = (SCRIPTS_ROOT / "sync-instructions.sh").read_text(encoding="utf-8")
-        embedded = source.split("<<'SYNC_PY'\n", 1)[1].rsplit("\nSYNC_PY", 1)[0]
-        output, errors = io.StringIO(), io.StringIO()
-        arguments = ["-", str(SCRIPTS_ROOT), str(self.data_root), "codex", str(target)]
-        with patch.object(sys, "argv", arguments), patch.object(sys, "path", list(sys.path)):
-            with patch.object(subprocess, "Popen", popen):
-                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-                    exec(compile(embedded, str(SCRIPTS_ROOT / "sync-instructions.sh"), "exec"), {})
-        return output.getvalue(), errors.getvalue()
-
-    def test_marker_timeout_keeps_completed_files_and_terminates_process_group(self) -> None:
-        target = self.project / "AGENTS.md"
-        write_text(target, "User instructions\n")
-        marker_state = tree_snapshot(self.data_root / ".state")
-        process = MagicMock()
-        process.__enter__.return_value = process
-        process.pid = 123456
-        process.wait.side_effect = [subprocess.TimeoutExpired("marker", 10), 0]
-        popen = MagicMock(return_value=process)
-        with patch.object(os, "killpg", create=True) as kill_group:
-            output, errors = self.run_sync_python(target, popen)
-        self.assertIn("sync completed", output)
-        self.assertIn("timed out after 10 seconds", errors)
-        self.assertIn(repo_fieldbook_core.INSTRUCTION_START, target.read_text())
-        self.assertEqual(tree_snapshot(self.data_root / ".state"), marker_state)
-        self.assertEqual(process.wait.call_args_list[0].kwargs, {"timeout": 10})
-        self.assertEqual(popen.call_args.kwargs["start_new_session"], os.name == "posix")
-        if os.name == "posix":
-            kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
-            process.kill.assert_not_called()
-        else:
-            process.kill.assert_called_once_with()
-            kill_group.assert_not_called()
-
-    def test_marker_launch_or_exit_failure_does_not_fail_completed_sync(self) -> None:
-        target = self.project / "AGENTS.md"
-        process = MagicMock()
-        process.__enter__.return_value = process
-        process.wait.return_value = 1
-        for popen in (MagicMock(side_effect=OSError("cannot launch marker")), MagicMock(return_value=process)):
-            with self.subTest(popen=popen):
-                write_text(target, "User instructions\n")
-                output, errors = self.run_sync_python(target, popen)
-                self.assertIn("sync completed", output)
-                self.assertIn("session marker could not be refreshed", errors)
-                self.assertIn(repo_fieldbook_core.INSTRUCTION_START, target.read_text())
-
-    def test_unchanged_sync_does_not_launch_marker(self) -> None:
-        target = self.project / "AGENTS.md"
-        block = repo_fieldbook_core.instruction_block(repo_fieldbook_core.instruction_routes(self.data_root))
-        write_text(target, block)
+    def test_removed_selectors_fail_without_writing_any_target(self) -> None:
+        agents = self.project / "AGENTS.md"
+        write_text(agents, "User instructions\n")
         before = tree_snapshot(self.project)
-        popen = MagicMock()
-        output, errors = self.run_sync_python(target, popen)
-        self.assertIn("unchanged", output)
-        self.assertEqual(errors, "")
-        popen.assert_not_called()
-        self.assertEqual(tree_snapshot(self.project), before)
+
+        for flag in ("--target", "--client"):
+            with self.subTest(flag=flag):
+                result = self.run_script(
+                    "sync-instructions.sh", flag, "codex", "--file", str(agents), check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Unknown argument: {flag}", result.stderr)
+                self.assertEqual(tree_snapshot(self.project), before)
+
+    def test_default_sync_ignores_inherited_client_selection(self) -> None:
+        self.run_script("sync-instructions.sh", extra_env={"REPO_FIELDBOOK_CLIENT": "claude"})
+        agents = self.project / "AGENTS.md"
+        self.assertIn(repo_fieldbook_core.INSTRUCTION_START, agents.read_text(encoding="utf-8"))
+        self.assertFalse((self.project / "CLAUDE.md").exists())
+
+    def test_default_sync_prefers_codex_override_even_when_empty(self) -> None:
+        agents = self.project / "AGENTS.md"
+        write_text(agents, "Base instructions\n")
+        override = self.project / "AGENTS.override.md"
+
+        for contents in ("Override instructions\n", "", " \n"):
+            with self.subTest(contents=contents):
+                write_text(override, contents)
+                self.run_script("sync-instructions.sh")
+                self.assertEqual(agents.read_text(encoding="utf-8"), "Base instructions\n")
+                self.assertIn(repo_fieldbook_core.INSTRUCTION_START, override.read_text(encoding="utf-8"))
+
+        override.unlink()
+        self.run_script("sync-instructions.sh")
+        self.assertIn(repo_fieldbook_core.INSTRUCTION_START, agents.read_text(encoding="utf-8"))
+
+    def test_invalid_default_override_does_not_update_agents(self) -> None:
+        write_text(self.project / "AGENTS.md", "Base instructions\n")
+        outside = self.case_root / "other" / "AGENTS.md"
+        write_text(outside, "Other project instructions\n")
+        (self.project / "AGENTS.override.md").symlink_to(outside)
+        before = tree_snapshot(self.case_root)
+
+        result = self.run_script("sync-instructions.sh", check=False)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outside the owning project", result.stderr)
+        self.assertEqual(tree_snapshot(self.case_root), before)
+
+    def test_targets_and_resolved_aliases_require_codex_instruction_names(self) -> None:
+        agents = self.project / "AGENTS.md"
+        write_text(agents, "User instructions\n")
+        claude_notes = self.project / "CLAUDE.local.md"
+        write_text(claude_notes, "Other client instructions\n")
+        alias = self.project / "AGENTS.override.md"
+        alias.symlink_to(claude_notes)
+        before = tree_snapshot(self.project)
+
+        for target in (claude_notes, alias):
+            with self.subTest(target=target):
+                result = self.run_script(
+                    "sync-instructions.sh", "--file", str(agents), "--file", str(target), check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("target must be AGENTS.md or AGENTS.override.md", result.stderr)
+                self.assertEqual(tree_snapshot(self.project), before)
+
+    def test_explicit_internal_symlink_to_codex_instructions_is_preserved(self) -> None:
+        instructions = self.project / "shared" / "AGENTS.md"
+        write_text(instructions, "User instructions\n")
+        alias = self.project / "AGENTS.override.md"
+        alias.symlink_to(instructions)
+
+        self.run_script("sync-instructions.sh", "--file", alias.name)
+
+        self.assertTrue(alias.is_symlink())
+        self.assertIn(repo_fieldbook_core.INSTRUCTION_START, instructions.read_text(encoding="utf-8"))
+
+    def test_unbound_targets_reject_batch_before_any_instruction_file_read(self) -> None:
+        agents = self.project / "AGENTS.md"
+        write_text(agents, "User instructions\n")
+        outside = self.case_root / "other" / "AGENTS.md"
+        write_text(outside, "Other project instructions\n")
+        outside_alias = outside.parent / "AGENTS.override.md"
+        outside_alias.symlink_to(agents)
+        in_project_alias = self.project / "outside" / "AGENTS.md"
+        in_project_alias.parent.mkdir()
+        in_project_alias.symlink_to(outside)
+        nested_git = self.project / "nested git" / "AGENTS.md"
+        write_text(nested_git.parent / ".git", "gitdir: /unknown worktree metadata\n")
+        nested_data = self.project / "nested memory" / "AGENTS.md"
+        (nested_data.parent / ".repo-fieldbook").mkdir(parents=True)
+        nested_alias = self.project / "AGENTS.override.md"
+        write_text(nested_data, "Nested project instructions\n")
+        nested_alias.symlink_to(nested_data)
+        before = tree_snapshot(self.case_root)
+
+        for target in (outside, outside_alias, in_project_alias, nested_git, nested_data, nested_alias):
+            with self.subTest(target=target):
+                with patch.object(Path, "read_bytes", autospec=True) as read_bytes:
+                    with self.assertRaises(repo_fieldbook_core.InstructionSyncError) as error:
+                        repo_fieldbook_core.sync_instruction_targets(self.data_root, [agents, target])
+                    read_bytes.assert_not_called()
+                self.assertRegex(str(error.exception), "outside the owning project|inside a nested project")
+                self.assertEqual(tree_snapshot(self.case_root), before)
+
+    def test_sync_only_writes_instructions_with_redirected_state(self) -> None:
+        target = self.project / "AGENTS.md"
+        relative_target = target.relative_to(self.case_root).as_posix()
+        state = self.data_root / ".state"
+        foreign_state = self.case_root / "other" / ".repo-fieldbook" / ".state"
+        marker_name = "repo-fieldbook-session-marker.json"
+        marker = state / marker_name
+        foreign_marker = foreign_state / marker_name
+        write_text(marker, '{"local": "preserve"}\n')
+        write_text(foreign_marker, '{"other": "preserve"}\n')
+
+        for redirect, destination in ((state, foreign_state), (marker, foreign_marker)):
+            with self.subTest(redirect=redirect.name):
+                write_text(target, "User instructions\n")
+                backup = redirect.with_name(f"saved-{redirect.name}")
+                redirect.rename(backup)
+                redirect.symlink_to(destination, target_is_directory=destination.is_dir())
+                try:
+                    before = tree_snapshot(self.case_root)
+
+                    result = self.run_script("sync-instructions.sh")
+
+                    self.assertIn("AGENTS.md: updated", result.stdout)
+                    self.assertEqual(result.stderr, "")
+                    self.assertIn(repo_fieldbook_core.INSTRUCTION_START, target.read_text(encoding="utf-8"))
+                    after = tree_snapshot(self.case_root)
+                    self.assertEqual(
+                        [item for item in after if item[0] != relative_target],
+                        [item for item in before if item[0] != relative_target],
+                    )
+                finally:
+                    redirect.unlink()
+                    backup.rename(redirect)

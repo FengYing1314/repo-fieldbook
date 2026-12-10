@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$PLUGIN_ROOT/.src/scripts/run-client-hook.py\" --client codex --event session-start",
+            "command": "python3 \"$PLUGIN_ROOT/.src/scripts/run-client-hook.py\" --event session-start",
             "timeout": 10,
             "statusMessage": "Checking RepoFieldbook project memory",
             "additionalContextLimit": 500
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$PLUGIN_ROOT/.src/scripts/run-client-hook.py\" --client codex --event subagent-start",
+            "command": "python3 \"$PLUGIN_ROOT/.src/scripts/run-client-hook.py\" --event subagent-start",
             "timeout": 10,
             "statusMessage": "Loading RepoFieldbook recall guidance",
             "additionalContextLimit": 500
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$PLUGIN_ROOT/.src/scripts/run-client-hook.py\" --client codex --event post-tool-use",
+            "command": "python3 \"$PLUGIN_ROOT/.src/scripts/run-client-hook.py\" --event post-tool-use",
             "timeout": 30,
             "async": true
           }

@@ -1,8 +1,8 @@
 #!/bin/bash
-# Maintain generated RepoFieldbook project state.md and client-specific guidance.
+# Maintain generated RepoFieldbook project state and graph.
 #
 # Usage:
-#   maintain-project-state.sh --event <install|upgrade|migrate|doctor|self-improve|sync> [--note "..."]
+#   maintain-project-state.sh --event <init|doctor|self-improve|sync> [--note "..."]
 
 set -euo pipefail
 
@@ -11,7 +11,6 @@ source "$SCRIPT_DIR/lib.sh"
 
 EVENT=""
 NOTE=""
-CLIENT_REQUEST="${REPO_FIELDBOOK_CLIENT:-auto}"
 PROJECT_ONLY=0
 
 while [[ $# -gt 0 ]]; do
@@ -30,21 +29,15 @@ while [[ $# -gt 0 ]]; do
       NOTE="$2"
       shift 2
       ;;
-    --client)
-      [[ $# -ge 2 ]] || { echo "Missing value for --client" >&2; exit 1; }
-      CLIENT_REQUEST="$2"
-      shift 2
-      ;;
     -h|--help)
       cat <<'USAGE'
 Usage:
-  maintain-project-state.sh --event <install|upgrade|migrate|doctor|self-improve|sync> [--note "..."] [--client <name>]
+  maintain-project-state.sh --event <init|doctor|self-improve|sync> [--note "..."]
 
 Options:
   --event <name>   Lifecycle event to record
   --note <text>    Optional one-line note
-  --client <name>  auto | codex | claude | both | generic
-  --project-only  Refresh existing project state only; reject redirected outputs and skip client indexes
+  --project-only  Refresh existing project state only and reject redirected outputs
   -h, --help       Show help
 USAGE
       exit 0
@@ -62,16 +55,13 @@ if [[ -z "$EVENT" ]]; then
 fi
 
 case "$EVENT" in
-  install|init|upgrade|migrate|doctor|self-improve|selfimprove|sync|auto-sync)
+  init|doctor|self-improve|sync)
     ;;
   *)
     echo "Unsupported --event: $EVENT" >&2
     exit 1
     ;;
 esac
-
-CLIENT="$(repo_fieldbook_client "$CLIENT_REQUEST" "$SCRIPT_DIR")"
-export REPO_FIELDBOOK_CLIENT="$CLIENT"
 
 PROJECT_ROOT="$(project_root)" || exit 1
 PROJECT_ROOT="$(to_posix_path "$PROJECT_ROOT")"
@@ -82,7 +72,6 @@ STATE_FILE="$USER_DATA_ROOT/state.md"
 GRAPH_FILE="$STATE_ROOT/repo-fieldbook-user-data-graph.md"
 SKILL_ROOT="$(skill_root_from_script "$SCRIPT_DIR")"
 GRAPH_SCRIPT="$SKILL_ROOT/.src/scripts/generate-user-data-graph.sh"
-AUTO_MEMORY_SCRIPT="$SKILL_ROOT/.src/scripts/maintain-auto-memory.sh"
 
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
@@ -104,7 +93,7 @@ CHECK_PATHS
 fi
 STATE_ROOT="$(ensure_state_dir "$STATE_ROOT")"
 
-exec "$PYTHON_BIN" - "$STATE_FILE" "$GRAPH_FILE" "$EVENT" "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$NOTE" "$SKILL_ROOT" "$PROJECT_ONLY" "$CLIENT" "$GRAPH_SCRIPT" "$AUTO_MEMORY_SCRIPT" <<'PY'
+exec "$PYTHON_BIN" - "$STATE_FILE" "$GRAPH_FILE" "$EVENT" "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$NOTE" "$SKILL_ROOT" "$PROJECT_ONLY" "$GRAPH_SCRIPT" <<'PY'
 from __future__ import annotations
 
 import errno
@@ -127,9 +116,7 @@ user_data_root = Path(sys.argv[5])
 state_root = Path(sys.argv[6])
 note = sys.argv[7].strip().replace("\n", " ")
 project_only = sys.argv[9] == "1"
-client = sys.argv[10]
-graph_script = Path(sys.argv[11])
-auto_memory_script = Path(sys.argv[12])
+graph_script = Path(sys.argv[10])
 
 
 def acquire_maintenance_lock(fd: int) -> None:
@@ -152,21 +139,6 @@ def acquire_maintenance_lock(fd: int) -> None:
             if time.monotonic() >= deadline:
                 raise SystemExit("Timed out waiting for RepoFieldbook maintenance lock")
             time.sleep(0.05)
-
-
-def event_display_name(raw: str) -> str:
-    r = raw.lower()
-    if r in {"install", "init"}:
-        return "install/init"
-    if r == "upgrade":
-        return "upgrade"
-    if r == "migrate":
-        return "migrate"
-    if r == "doctor":
-        return "doctor"
-    if r in {"sync", "auto-sync"}:
-        return "auto-sync"
-    return "self-improve"
 
 
 def project_relative(path: Path) -> str:
@@ -194,7 +166,7 @@ def update_state() -> None:
     st_total, st_due = count_due_short_term(user_data_root)
     sections = {
         "## Lifecycle State": [
-            f"- Last Event: {event_display_name(event)}",
+            f"- Last Event: {'auto-sync' if event == 'sync' else event}",
             f"- Last Note: {note or '(none)'}",
             "",
         ],
@@ -255,10 +227,4 @@ with (state_root / ".maintain.lock").open("a+b") as lock:
     print(f"  - state: {state_file}", flush=True)
     print(f"  - graph: {graph_file}", flush=True)
 
-    if not project_only and client in {"claude", "both"} and os.access(auto_memory_script, os.X_OK):
-        result = subprocess.run(
-            ["bash", auto_memory_script.as_posix(), "--client", client, "--event", event], pass_fds=pass_fds
-        )
-        if result.returncode:
-            print("⚠️  Auto memory update skipped: failed to run maintain-auto-memory.sh", file=sys.stderr)
 PY

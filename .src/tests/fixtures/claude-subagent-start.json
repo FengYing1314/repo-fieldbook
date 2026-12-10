@@ -1,7 +1,0 @@
-{
-  "session_id": "claude-session",
-  "cwd": "__PROJECT__",
-  "hook_event_name": "SubagentStart",
-  "agent_id": "agent-1",
-  "agent_type": "Explore"
-}

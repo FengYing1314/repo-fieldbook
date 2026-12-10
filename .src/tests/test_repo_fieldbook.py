@@ -23,48 +23,8 @@ from support import (
 )
 
 
-class ClientAndPathTests(RepoFieldbookTestCase):
-    def shell_client(self, requested: str = "auto", **extra_env: str) -> str:
-        environment = self.env()
-        environment.update(extra_env)
-        result = subprocess.run(
-            [
-                "bash",
-                "-c",
-                'source "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/lib.sh"; repo_fieldbook_client "$1" "$PWD"',
-                "repo-fieldbook-client-test",
-                requested,
-            ],
-            cwd=str(self.project),
-            env=environment,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=True,
-        )
-        return result.stdout.strip()
+class ProjectPathTests(RepoFieldbookTestCase):
 
-    def test_client_detection_and_aliases(self) -> None:
-        self.assertEqual(hook_runtime.normalize_client("agent"), "codex")
-        self.assertEqual(hook_runtime.normalize_client("agents"), "codex")
-        self.assertEqual(self.shell_client("agents"), "codex")
-        self.assertEqual(self.shell_client(PLUGIN_ROOT="/plugin"), "codex")
-        self.assertEqual(self.shell_client(CLAUDE_PROJECT_DIR=str(self.project)), "claude")
-        self.assertEqual(self.shell_client(CLAUDE_PLUGIN_ROOT="/plugin"), "claude")
-        self.assertEqual(self.shell_client(CODEX_HOME=str(self.home / ".codex")), "codex")
-        self.assertEqual(self.shell_client(), "generic")
-        self.assertEqual(self.shell_client("both", PLUGIN_ROOT="/plugin"), "both")
-        with self.assertRaises(ValueError):
-            hook_runtime.normalize_client("unknown")
-
-    def test_codex_native_root_wins_compatibility_alias(self) -> None:
-        self.assertEqual(
-            self.shell_client(
-                PLUGIN_ROOT="/codex/plugin",
-                CLAUDE_PLUGIN_ROOT="/codex/plugin",
-            ),
-            "codex",
-        )
 
     def test_unicode_nested_project_prefers_nearest_repo_fieldbook(self) -> None:
         outer = self.project
@@ -98,11 +58,8 @@ class ClientAndPathTests(RepoFieldbookTestCase):
         environment.pop("REPO_FIELDBOOK_SKILL_ROOT", None)
         result = subprocess.run(
             [
-                "bash",
-                str(SCRIPTS_ROOT / "run-hook.sh"),
-                "run-client-hook.py",
-                "--client",
-                "codex",
+                sys.executable,
+                str(SCRIPTS_ROOT / "run-client-hook.py"),
                 "--event",
                 "session-start",
             ],
@@ -116,40 +73,8 @@ class ClientAndPathTests(RepoFieldbookTestCase):
         )
         self.assertEqual(result.stdout, "")
 
-    def test_claude_memory_key_uses_canonical_nested_project_root(self) -> None:
-        stale = self.case_root / "outer-project"
-        stale.mkdir()
-        config_root = self.case_root / "claude-config"
-        environment = self.env()
-        environment.update(
-            {
-                "CLAUDE_PROJECT_DIR": str(stale),
-                "CLAUDE_CONFIG_DIR": str(config_root),
-            }
-        )
-        result = subprocess.run(
-            [
-                "bash",
-                "-c",
-                'source "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/lib.sh"; auto_memory_file "$PWD"',
-            ],
-            cwd=str(self.project),
-            env=environment,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=True,
-        )
-        encoded = str(self.project)
-        for character in (":", "/", "\\", "_"):
-            encoded = encoded.replace(character, "-")
-        self.assertEqual(
-            Path(result.stdout.strip()),
-            config_root / "projects" / encoded / "memory" / "MEMORY.md",
-        )
 
-
-class HookParityTests(RepoFieldbookTestCase):
+class CodexHookTests(RepoFieldbookTestCase):
     def setUp(self) -> None:
         super().setUp()
         (self.project / ".repo-fieldbook" / ".state").mkdir(parents=True)
@@ -196,35 +121,17 @@ class HookParityTests(RepoFieldbookTestCase):
         changed = hook_runtime.session_semantics(self.project, "1.5.0")
         self.assertIn("stale for version 1.5.0", changed.additional_context)
 
-    def test_paired_session_and_subagent_contexts_are_equal(self) -> None:
-        claude_session = self.hook("claude", "session-start", self.fixture("claude-session-start.json"))
-        codex_session = self.hook("codex", "session-start", self.fixture("codex-session-start.json"))
-        claude_session_json = json.loads(claude_session.stdout)
-        codex_session_json = json.loads(codex_session.stdout)
-        self.assertEqual(
-            claude_session_json["hookSpecificOutput"]["additionalContext"],
-            codex_session_json["hookSpecificOutput"]["additionalContext"],
-        )
-        self.assertEqual(claude_session_json["systemMessage"], codex_session_json["systemMessage"])
-
-        claude_agent = self.hook("claude", "subagent-start", self.fixture("claude-subagent-start.json"))
-        codex_agent = self.hook("codex", "subagent-start", self.fixture("codex-subagent-start.json"))
-        claude_agent_json = json.loads(claude_agent.stdout)
-        codex_agent_json = json.loads(codex_agent.stdout)
-        claude_context = claude_agent_json["hookSpecificOutput"]["additionalContext"]
-        codex_context = codex_agent_json["hookSpecificOutput"]["additionalContext"]
-        self.assertEqual(claude_context, codex_context)
-        self.assertLess(len(codex_context.split()), 500)
-
-        legacy = self.hook(
-            "claude",
-            "subagent-start",
-            self.fixture("claude-legacy-pre-tool-use.json"),
-        )
-        legacy_output = json.loads(legacy.stdout)["hookSpecificOutput"]
-        legacy_context = legacy_output["updatedInput"]["prompt"].split("\n\n---\n\n", 1)[0]
-        self.assertEqual(legacy_context, codex_context)
-        self.assertNotIn("permissionDecision", legacy_output)
+    def test_native_session_and_subagent_deliver_advisory_context_without_writes(self) -> None:
+        before = tree_snapshot(self.project)
+        for event, native_name in (("session-start", "SessionStart"), ("subagent-start", "SubagentStart")):
+            with self.subTest(event=event):
+                result = self.hook(event, self.fixture(f"codex-{event}.json"))
+                output = json.loads(result.stdout)["hookSpecificOutput"]
+                self.assertEqual(output["hookEventName"], native_name)
+                self.assertTrue(output["additionalContext"])
+                self.assertLess(len(output["additionalContext"].split()), 500)
+                self.assertNotIn("permissionDecision", output)
+        self.assertEqual(tree_snapshot(self.project), before)
 
     def test_hook_uses_payload_cwd_and_ignores_stale_project_environment(self) -> None:
         manifest = json.loads((REPO_ROOT / ".src" / "manifest.json").read_text())
@@ -240,29 +147,19 @@ class HookParityTests(RepoFieldbookTestCase):
             },
         )
         result = self.hook(
-            "codex",
             "session-start",
             self.fixture("codex-session-start.json"),
             extra_env={"REPO_FIELDBOOK_PROJECT_ROOT": str(other)},
         )
         self.assertEqual(result.stdout, "")
 
-    def test_paired_edit_fixtures_resolve_identical_paths(self) -> None:
-        claude_payload = self.fixture("claude-post-tool-use.json")
+    def test_native_edit_fixture_resolves_project_memory_paths(self) -> None:
         codex_payload = self.fixture("codex-post-tool-use.json")
-        claude = hook_runtime.post_tool_semantics(
-            claude_payload,
-            "claude",
-            cwd=self.project,
-            project_root=self.project,
-        )
         codex = hook_runtime.post_tool_semantics(
             codex_payload,
-            "codex",
             cwd=self.project,
             project_root=self.project,
         )
-        self.assertEqual(claude.changed_paths, codex.changed_paths)
         self.assertEqual(
             codex.changed_paths,
             (
@@ -295,7 +192,6 @@ class HookParityTests(RepoFieldbookTestCase):
         }
         semantics = hook_runtime.post_tool_semantics(
             payload,
-            "codex",
             cwd=self.project,
             project_root=self.project,
         )
@@ -314,7 +210,6 @@ class HookParityTests(RepoFieldbookTestCase):
         self.assertIsNone(
             hook_runtime.post_tool_semantics(
                 regular,
-                "codex",
                 cwd=self.project,
                 project_root=self.project,
             )
@@ -332,7 +227,6 @@ class HookParityTests(RepoFieldbookTestCase):
         }
         semantics = hook_runtime.post_tool_semantics(
             payload,
-            "codex",
             cwd=nested,
             project_root=self.project,
         )
@@ -341,15 +235,15 @@ class HookParityTests(RepoFieldbookTestCase):
 
     def test_no_project_memory_is_silent(self) -> None:
         shutil.rmtree(str(self.project / ".repo-fieldbook"))
-        codex = self.hook("codex", "session-start", self.fixture("codex-session-start.json"))
-        self.assertEqual(codex.stdout, "")
-        claude = self.hook("claude", "subagent-start", self.fixture("claude-subagent-start.json"))
-        self.assertEqual(claude.stdout, "")
+        for event in ("session-start", "subagent-start", "post-tool-use"):
+            with self.subTest(event=event):
+                result = self.hook(event, self.fixture(f"codex-{event}.json"))
+                self.assertEqual(result.stdout, "")
 
 
 class InstructionSyncTests(RepoFieldbookTestCase):
     def test_malformed_second_target_prevents_all_writes(self) -> None:
-        self.init("codex")
+        self.init()
         start = repo_fieldbook_core.INSTRUCTION_START
         end = repo_fieldbook_core.INSTRUCTION_END
         malformed = [start, end, end + "\n" + start,
@@ -359,17 +253,17 @@ class InstructionSyncTests(RepoFieldbookTestCase):
                      start + "\nOLD\n" + end + "\rUSER\n"]
         for content in malformed:
             with self.subTest(content=content):
-                write_text(self.project / "CLAUDE.md", "User text\n")
-                write_text(self.project / "AGENTS.md", content + "\nKEEP THIS\n")
+                write_text(self.project / "AGENTS.md", "User text\n")
+                write_text(self.project / "nested/AGENTS.md", content + "\nKEEP THIS\n")
                 before = tree_snapshot(self.project)
-                result = self.run_script("sync-instructions.sh", "--client", "both", check=False)
+                result = self.run_script("sync-instructions.sh", "--file", "AGENTS.md", "--file", "nested/AGENTS.md", check=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("AGENTS.md", result.stderr)
                 self.assertNotIn("sync completed", result.stdout)
                 self.assertEqual(tree_snapshot(self.project), before)
 
     def test_region_bytes_newlines_eof_and_repeat_are_preserved(self) -> None:
-        self.init("codex")
+        self.init()
         target = self.project / "AGENTS.md"
         for newline in (b"\n", b"\r\n"):
             for trailing in (b"", newline):
@@ -378,7 +272,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
                     suffix = newline + b"USER SUFFIX" + trailing
                     original = prefix + repo_fieldbook_core.INSTRUCTION_START.encode() + newline + b"OLD" + newline + repo_fieldbook_core.INSTRUCTION_END.encode() + newline + suffix
                     target.write_bytes(original)
-                    self.run_script("sync-instructions.sh", "--client", "codex")
+                    self.run_script("sync-instructions.sh")
                     result = target.read_bytes()
                     self.assertTrue(result.startswith(prefix))
                     self.assertTrue(result.endswith(suffix))
@@ -386,41 +280,43 @@ class InstructionSyncTests(RepoFieldbookTestCase):
                     if newline == b"\r\n":
                         self.assertNotIn(b"\n", result.replace(b"\r\n", b""))
                     before = tree_snapshot(self.project)
-                    self.run_script("sync-instructions.sh", "--client", "codex")
+                    self.run_script("sync-instructions.sh")
                     self.assertEqual(tree_snapshot(self.project), before)
         target.write_bytes(repo_fieldbook_core.INSTRUCTION_START.encode() + b"\nOLD\n" + repo_fieldbook_core.INSTRUCTION_END.encode())
-        self.run_script("sync-instructions.sh", "--client", "codex")
+        self.run_script("sync-instructions.sh")
         self.assertFalse(target.read_bytes().endswith(b"\n"))
 
     def test_append_preserves_existing_bytes_and_eof(self) -> None:
-        self.init("codex")
+        self.init()
         target = self.project / "AGENTS.md"
         for original in (b"", b"USER", b"USER\n", b"USER\r\n"):
             target.write_bytes(original)
-            self.run_script("sync-instructions.sh", "--client", "codex")
+            self.run_script("sync-instructions.sh")
             result = target.read_bytes()
             self.assertTrue(result.startswith(original))
             self.assertEqual(result.endswith(b"\n"), not original or original.endswith(b"\n"))
 
     def test_invalid_file_targets_fail_before_writing(self) -> None:
-        self.init("codex")
+        self.init()
         first = self.project / "AGENTS.md"
         write_text(first, "USER\n")
-        directory = self.project / "directory"
-        directory.mkdir()
-        dangling = self.project / "dangling"
+        directory = self.project / "directory/AGENTS.md"
+        directory.mkdir(parents=True)
+        dangling = self.project / "dangling/AGENTS.md"
+        dangling.parent.mkdir()
         dangling.symlink_to("missing")
-        loop = self.project / "loop"
-        loop.symlink_to("loop")
+        loop = self.project / "loop/AGENTS.md"
+        loop.parent.mkdir()
+        loop.symlink_to("AGENTS.md")
         for invalid in (directory, dangling, loop):
             before = tree_snapshot(self.project)
-            result = self.run_script("sync-instructions.sh", "--client", "codex", "--file", str(first), "--file", str(invalid), check=False)
+            result = self.run_script("sync-instructions.sh", "--file", str(first), "--file", str(invalid), check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(tree_snapshot(self.project), before)
 
     def test_changed_target_is_not_overwritten_after_preflight(self) -> None:
-        self.init("codex")
-        first, second = self.project / "one.md", self.project / "two.md"
+        self.init()
+        first, second = self.project / "one/AGENTS.md", self.project / "two/AGENTS.md"
         write_text(first, "ONE\n")
         write_text(second, "TWO\n")
         real_write = hook_runtime.write_text_atomic_if_changed
@@ -438,8 +334,8 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertEqual(second.read_text(), "USER EDIT\n")
 
     def test_write_failure_reports_partial_progress(self) -> None:
-        self.init("codex")
-        first, second = self.project / "one.md", self.project / "two.md"
+        self.init()
+        first, second = self.project / "one/AGENTS.md", self.project / "two/AGENTS.md"
         write_text(first, "ONE\n")
         write_text(second, "TWO\n")
         real_write = hook_runtime.write_text_atomic_if_changed
@@ -455,7 +351,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertEqual(second.read_text(), "TWO\n")
 
     def test_existing_routes_match_doctor_without_copying_pipeline_content(self) -> None:
-        self.init("codex")
+        self.init()
         pipeline_dir = self.project / ".repo-fieldbook" / "pipelines"
         for count in (3, 2, 1, 0):
             present = list(pipeline_dir.glob("run-when-*.md"))
@@ -465,7 +361,7 @@ class InstructionSyncTests(RepoFieldbookTestCase):
                 with item.open("a") as stream:
                     stream.write("\nCUSTOM WORKFLOW BODY\n")
             before = tree_snapshot(self.project)
-            result = self.run_script("sync-instructions.sh", "--client", "codex", check=False)
+            result = self.run_script("sync-instructions.sh", check=False)
             if count == 0:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(tree_snapshot(self.project), before)
@@ -474,12 +370,12 @@ class InstructionSyncTests(RepoFieldbookTestCase):
                 content = (self.project / "AGENTS.md").read_text()
                 self.assertNotIn("CUSTOM WORKFLOW BODY", content)
                 self.assertEqual(content.count(".repo-fieldbook/pipelines/"), count)
-            scan = self.run_script("scan-structure.sh", "--client", "codex", "--format", "json", "--output", "-")
+            scan = self.run_script("scan-structure.sh", "--format", "json", "--output", "-")
             findings = json.loads(scan.stdout)["findings"]
             self.assertFalse(any(item["id"] in {"STR-702", "STR-703"} for item in findings))
 
     def test_default_codex_target_preserves_other_client_file_mode_and_mtime(self) -> None:
-        self.init("codex")
+        self.init()
         agents = self.project / "AGENTS.md"
         claude = self.project / "CLAUDE.md"
         write_text(agents, "# Existing Codex guidance\n")
@@ -487,14 +383,14 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         agents.chmod(0o664)
         claude_before = tree_snapshot(claude.parent)
 
-        first = self.run_script("sync-instructions.sh", "--client", "codex")
+        first = self.run_script("sync-instructions.sh")
         self.assertIn("AGENTS.md: updated", first.stdout)
         self.assertIn("repo-fieldbook:instructions:start", agents.read_text(encoding="utf-8"))
         self.assertEqual(agents.stat().st_mode & 0o777, 0o664)
         self.assertEqual(claude.read_text(encoding="utf-8"), "# Existing Claude guidance\n")
 
         first_mtime = agents.stat().st_mtime_ns
-        second = self.run_script("sync-instructions.sh", "--client", "codex")
+        second = self.run_script("sync-instructions.sh")
         self.assertIn("AGENTS.md: unchanged", second.stdout)
         self.assertEqual(agents.stat().st_mtime_ns, first_mtime)
         self.assertEqual(
@@ -504,20 +400,13 @@ class InstructionSyncTests(RepoFieldbookTestCase):
         self.assertFalse((self.home / ".claude").exists())
 
     def test_empty_existing_target_keeps_mode(self) -> None:
-        self.init("codex")
+        self.init()
         agents = self.project / "AGENTS.md"
         write_text(agents, "")
         agents.chmod(0o640)
-        self.run_script("sync-instructions.sh", "--client", "codex")
+        self.run_script("sync-instructions.sh")
         self.assertEqual(agents.stat().st_mode & 0o777, 0o640)
 
-    def test_generic_auto_does_not_create_both_instruction_files(self) -> None:
-        self.init("generic")
-        result = self.run_script("sync-instructions.sh", check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No instruction targets resolved", result.stderr)
-        self.assertFalse((self.project / "AGENTS.md").exists())
-        self.assertFalse((self.project / "CLAUDE.md").exists())
 
     def test_atomic_text_update_preserves_existing_permissions(self) -> None:
         target = self.project / "notes.md"
@@ -540,12 +429,23 @@ class InstructionSyncTests(RepoFieldbookTestCase):
 
 
 class DoctorIsolationTests(RepoFieldbookTestCase):
+    def test_doctor_and_sync_use_the_active_root_override(self) -> None:
+        self.init()
+        base = self.project / "AGENTS.md"
+        override = self.project / "AGENTS.override.md"
+        write_text(base, "# Base guidance\n")
+        write_text(override, "# Active guidance\n")
+
+        self.run_script("sync-instructions.sh")
+        self.assertEqual(base.read_text(), "# Base guidance\n")
+        self.assertIn(repo_fieldbook_core.INSTRUCTION_START, override.read_text())
+        result = self.run_script("run-doctor.sh", "--require-integration", "--strict", "--skip-maintain-state")
+        self.assertEqual(result.returncode, 0)
+
     def test_codex_checks_only_agents_and_require_integration_changes_severity(self) -> None:
-        self.init("codex")
+        self.init()
         default = self.run_script(
             "run-doctor.sh",
-            "--client",
-            "codex",
             "--strict",
             "--skip-maintain-state",
         )
@@ -560,8 +460,6 @@ class DoctorIsolationTests(RepoFieldbookTestCase):
 
         required = self.run_script(
             "run-doctor.sh",
-            "--client",
-            "codex",
             "--require-integration",
             "--strict",
             "--skip-maintain-state",
@@ -574,11 +472,9 @@ class DoctorIsolationTests(RepoFieldbookTestCase):
         self.assertIn("into AGENTS.md", report)
         self.assertNotIn("CLAUDE.md and AGENTS.md", report)
         self.assertNotIn("MEMORY.md missing/drifted", report)
-        self.run_script("sync-instructions.sh", "--client", "codex", "--target", "codex")
+        self.run_script("sync-instructions.sh")
         repaired = self.run_script(
             "run-doctor.sh",
-            "--client",
-            "codex",
             "--require-integration",
             "--strict",
             "--skip-maintain-state",
@@ -586,34 +482,13 @@ class DoctorIsolationTests(RepoFieldbookTestCase):
         self.assertEqual(repaired.returncode, 0)
         self.assertFalse((self.home / ".claude").exists())
 
-    def test_claude_does_not_require_agents(self) -> None:
-        self.init("claude")
-        self.run_script("sync-instructions.sh", "--client", "claude", "--target", "claude")
-        result = self.run_script(
-            "run-doctor.sh",
-            "--client",
-            "claude",
-            "--require-integration",
-            "--strict",
-            "--skip-maintain-state",
-        )
-        self.assertEqual(result.returncode, 0)
-        self.assertFalse((self.project / "AGENTS.md").exists())
-        scan = json.loads(
-            (self.project / ".repo-fieldbook" / ".state" / "repo-fieldbook-structure-scan.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        self.assertNotIn("AGENTS.md", json.dumps(scan["findings"], ensure_ascii=False))
 
     def test_customized_seed_is_not_doctor_damage(self) -> None:
-        self.init("codex")
+        self.init()
         seed = self.project / ".repo-fieldbook" / "pipelines" / "run-when-committing.md"
         seed.write_text(seed.read_text(encoding="utf-8") + "\nProject-specific rule.\n", encoding="utf-8")
         self.run_script(
             "run-doctor.sh",
-            "--client",
-            "codex",
             "--skip-maintain-state",
         )
         scan = json.loads(
@@ -624,269 +499,9 @@ class DoctorIsolationTests(RepoFieldbookTestCase):
         self.assertFalse(any(item["id"] == "STR-202" for item in scan["findings"]))
 
 
-class ClaudeIntegrationTests(RepoFieldbookTestCase):
-    def test_installer_updates_native_hooks_and_is_idempotent(self) -> None:
-        settings_file = self.home / ".claude" / "settings.json"
-        unrelated = {
-            "matcher": "Bash",
-            "hooks": [{"type": "command", "command": "/usr/local/bin/unrelated-hook"}],
-        }
-        unrelated_agent = {
-            "matcher": "Agent",
-            "hooks": [
-                {
-                    "type": "command",
-                    "command": "/opt/another-tool/run-client-hook.py --client claude",
-                }
-            ],
-        }
-        previous_session = {
-            "hooks": [
-                {
-                    "type": "command",
-                    "command": 'bash "/old/repo-fieldbook/.src/scripts/run-hook.sh" run-client-hook.py --client claude --event session-start',
-                }
-            ]
-        }
-        write_json(
-            settings_file,
-            {
-                "hooks": {
-                    "PreToolUse": [unrelated, unrelated_agent],
-                    "SessionStart": [previous_session],
-                },
-                "theme": "dark",
-            },
-        )
-        settings_file.chmod(0o640)
-
-        self.run_script("install-hooks.sh")
-        installed = json.loads(settings_file.read_text(encoding="utf-8"))
-        self.assertEqual(installed["theme"], "dark")
-        self.assertEqual(installed["hooks"]["PreToolUse"], [unrelated, unrelated_agent])
-        self.assertIn("SubagentStart", installed["hooks"])
-        self.assertEqual(installed["hooks"]["SubagentStart"][0]["matcher"], "Explore|Plan")
-        self.assertEqual(
-            installed["hooks"]["SessionStart"][0]["matcher"],
-            "startup|resume|clear|compact",
-        )
-        self.assertEqual(len(installed["hooks"]["SessionStart"]), 1)
-        self.assertTrue(installed["hooks"]["PostToolUse"][0]["hooks"][0]["async"])
-        self.assertEqual(settings_file.stat().st_mode & 0o777, 0o640)
-
-        mtime = settings_file.stat().st_mtime_ns
-        second = self.run_script("install-hooks.sh")
-        self.assertIn("already up to date", second.stdout)
-        self.assertEqual(settings_file.stat().st_mtime_ns, mtime)
-
-    def test_installer_honors_claude_config_dir(self) -> None:
-        config_root = self.case_root / "custom-claude-config"
-        self.run_script(
-            "install-hooks.sh",
-            extra_env={"CLAUDE_CONFIG_DIR": str(config_root)},
-        )
-        self.assertTrue((config_root / "settings.json").is_file())
-        self.assertFalse((self.home / ".claude" / "settings.json").exists())
-
-        self.run_script(
-            "init-project-data.sh",
-            "--client",
-            "claude",
-            extra_env={"CLAUDE_CONFIG_DIR": str(config_root)},
-        )
-        memory_files = list((config_root / "projects").rglob("MEMORY.md"))
-        self.assertEqual(len(memory_files), 1)
-        self.assertFalse((self.home / ".claude" / "projects").exists())
-
-    def test_invalid_settings_shape_is_preserved(self) -> None:
-        settings_file = self.home / ".claude" / "settings.json"
-        write_text(settings_file, "[]\n")
-        before = tree_snapshot(self.home)
-        result = self.run_script("install-hooks.sh", check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(tree_snapshot(self.home), before)
-
-    def test_claude_agent_template_has_no_separate_memory_or_installation_override(self) -> None:
-        template = (REPO_ROOT / ".src" / "templates" / "agents" / "repo-fieldbook-recall.md").read_text(
-            encoding="utf-8"
-        )
-        self.assertNotIn("${REPO_FIELDBOOK_SKILL_ROOT}", template)
-        self.assertNotIn("\nmemory:", template)
-
-
-class UpgradeSafetyTests(RepoFieldbookTestCase):
-    def git(self, cwd: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            ["git", *arguments],
-            cwd=str(cwd),
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=check,
-        )
-
-    def make_source_repo(self, path: Path) -> None:
-        path.mkdir(parents=True)
-        self.git(path, "init", "-b", "main")
-        self.git(path, "config", "user.name", "RepoFieldbook Tests")
-        self.git(path, "config", "user.email", "repo-fieldbook-tests@example.invalid")
-        write_json(path / ".src" / "manifest.json", {"name": "repo-fieldbook", "version": "1.4.0"})
-        write_json(path / ".src" / "core" / "schema.json", {"schema_version": 2})
-        write_text(path / ".src" / "scripts" / "run-upgrade.sh", "#!/bin/bash\n")
-        write_text(path / "SKILL.md", "---\nname: repo-fieldbook\n---\n")
-        self.git(path, "add", ".")
-        self.git(path, "commit", "-m", "initial")
-
-    def test_clean_unrelated_repo_and_nested_checkout_are_rejected(self) -> None:
-        unrelated = self.case_root / "unrelated"
-        unrelated.mkdir()
-        self.git(unrelated, "init", "-b", "main")
-        self.git(unrelated, "config", "user.name", "RepoFieldbook Tests")
-        self.git(unrelated, "config", "user.email", "repo-fieldbook-tests@example.invalid")
-        write_json(unrelated / ".src" / "manifest.json", {"name": "another-tool", "version": "1.4.0"})
-        self.git(unrelated, "add", ".")
-        self.git(unrelated, "commit", "-m", "unrelated")
-        result = self.run_script(
-            "run-upgrade.sh",
-            "--client",
-            "codex",
-            "--source-root",
-            str(unrelated),
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("unrecognized checkout", result.stderr)
-
-        parent = self.case_root / "parent-repo"
-        child = parent / "nested-repo-fieldbook"
-        parent.mkdir()
-        self.git(parent, "init", "-b", "main")
-        self.git(parent, "config", "user.name", "RepoFieldbook Tests")
-        self.git(parent, "config", "user.email", "repo-fieldbook-tests@example.invalid")
-        write_json(child / ".src" / "manifest.json", {"name": "repo-fieldbook", "version": "1.4.0"})
-        write_json(child / ".src" / "core" / "schema.json", {"schema_version": 2})
-        write_text(child / ".src" / "scripts" / "run-upgrade.sh", "#!/bin/bash\n")
-        write_text(child / "SKILL.md", "---\nname: repo-fieldbook\n---\n")
-        self.git(parent, "add", ".")
-        self.git(parent, "commit", "-m", "nested")
-        result = self.run_script(
-            "run-upgrade.sh",
-            "--client",
-            "codex",
-            "--source-root",
-            str(child),
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("subdirectory of another Git repository", result.stderr)
-        self.assertFalse((self.project / ".repo-fieldbook").exists())
-
-    def test_non_git_and_dirty_checkout_stop_before_project_writes(self) -> None:
-        non_git = self.case_root / "not-git"
-        non_git.mkdir()
-        result = self.run_script(
-            "run-upgrade.sh",
-            "--client",
-            "codex",
-            "--source-root",
-            str(non_git),
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.project / ".repo-fieldbook").exists())
-
-        source = self.case_root / "dirty-source"
-        self.make_source_repo(source)
-        write_text(source / "untracked.txt", "dirty\n")
-        result = self.run_script(
-            "run-upgrade.sh",
-            "--client",
-            "codex",
-            "--source-root",
-            str(source),
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("dirty", result.stderr.lower())
-        self.assertFalse((self.project / ".repo-fieldbook").exists())
-
-    def test_git_backed_codex_cache_is_still_an_immutable_snapshot(self) -> None:
-        installed = self.case_root / ".codex" / "plugins" / "cache" / "personal" / "repo-fieldbook" / "1.4.0"
-        for relative in (
-            ".src/scripts/run-upgrade.sh",
-            ".src/scripts/lib.sh",
-            ".src/core/hook_runtime.py",
-            ".src/manifest.json",
-        ):
-            destination = installed / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(REPO_ROOT / relative), str(destination))
-        self.git(installed, "init", "-b", "main")
-        self.git(installed, "config", "user.name", "RepoFieldbook Tests")
-        self.git(installed, "config", "user.email", "repo-fieldbook-tests@example.invalid")
-        self.git(installed, "add", ".")
-        self.git(installed, "commit", "-m", "snapshot")
-
-        environment = self.env()
-        environment["REPO_FIELDBOOK_SKILL_ROOT"] = str(installed)
-        environment["PLUGIN_ROOT"] = str(installed)
-        result = subprocess.run(
-            ["bash", str(installed / ".src" / "scripts" / "run-upgrade.sh"), "--client", "codex"],
-            cwd=str(self.project),
-            env=environment,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("not updated in place", result.stderr)
-        self.assertFalse((self.project / ".repo-fieldbook").exists())
-
-    def test_non_fast_forward_never_resets_checkout(self) -> None:
-        remote = self.case_root / "remote.git"
-        seed = self.case_root / "seed"
-        self.make_source_repo(seed)
-        self.git(self.case_root, "init", "--bare", str(remote))
-        self.git(seed, "remote", "add", "origin", str(remote))
-        self.git(seed, "push", "-u", "origin", "main")
-
-        local = self.case_root / "local"
-        other = self.case_root / "other"
-        self.git(self.case_root, "clone", "--branch", "main", str(remote), str(local))
-        self.git(self.case_root, "clone", "--branch", "main", str(remote), str(other))
-        for repo in (local, other):
-            self.git(repo, "config", "user.name", "RepoFieldbook Tests")
-            self.git(repo, "config", "user.email", "repo-fieldbook-tests@example.invalid")
-
-        write_text(local / "local.txt", "local\n")
-        self.git(local, "add", ".")
-        self.git(local, "commit", "-m", "local")
-        local_head = self.git(local, "rev-parse", "HEAD").stdout.strip()
-
-        write_text(other / "remote.txt", "remote\n")
-        self.git(other, "add", ".")
-        self.git(other, "commit", "-m", "remote")
-        self.git(other, "push", "origin", "main")
-
-        result = self.run_script(
-            "run-upgrade.sh",
-            "--client",
-            "codex",
-            "--source-root",
-            str(local),
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.git(local, "rev-parse", "HEAD").stdout.strip(), local_head)
-        self.assertFalse((self.project / ".repo-fieldbook").exists())
-        script = (SCRIPTS_ROOT / "run-upgrade.sh").read_text(encoding="utf-8")
-        self.assertNotIn("reset --hard", script)
-
-
 class ConcurrentStateTests(RepoFieldbookTestCase):
     def test_concurrent_sync_is_valid_and_unchanged_content_keeps_mtime(self) -> None:
-        self.init("codex")
+        self.init()
         environment = self.env()
         commands = []
         for index in range(12):
@@ -895,8 +510,6 @@ class ConcurrentStateTests(RepoFieldbookTestCase):
                     [
                         "bash",
                         str(SCRIPTS_ROOT / "maintain-project-state.sh"),
-                        "--client",
-                        "codex",
                         "--event",
                         "sync",
                         "--note",
@@ -920,12 +533,8 @@ class ConcurrentStateTests(RepoFieldbookTestCase):
                     [
                         "bash",
                         str(SCRIPTS_ROOT / "repo-fieldbook-session-marker.sh"),
-                        "--client",
-                        "codex",
-                        "--mode",
-                        "record",
                         "--event",
-                        "sync",
+                        "doctor",
                     ],
                     cwd=str(self.project),
                     env=environment,
@@ -950,8 +559,6 @@ class ConcurrentStateTests(RepoFieldbookTestCase):
 
         self.run_script(
             "maintain-project-state.sh",
-            "--client",
-            "codex",
             "--event",
             "sync",
             "--note",
@@ -961,8 +568,6 @@ class ConcurrentStateTests(RepoFieldbookTestCase):
         graph_mtime = graph.stat().st_mtime_ns
         self.run_script(
             "maintain-project-state.sh",
-            "--client",
-            "codex",
             "--event",
             "sync",
             "--note",
@@ -1001,8 +606,11 @@ class PluginShapeTests(unittest.TestCase):
         self.assertTrue(hooks["hooks"]["PostToolUse"][0]["hooks"][0]["async"])
         serialized = json.dumps(hooks)
         self.assertIn("$PLUGIN_ROOT", serialized)
-        self.assertTrue((REPO_ROOT / "skills" / "repo-fieldbook" / "SKILL.md").is_file())
-        self.assertTrue((REPO_ROOT / "skills" / "repo-fieldbook-recall" / "SKILL.md").is_file())
+        skill_dir = REPO_ROOT / manifest["skills"]
+        self.assertEqual(
+            {path.relative_to(skill_dir).as_posix() for path in skill_dir.glob("*/SKILL.md")},
+            {"repo-fieldbook/SKILL.md"},
+        )
 
 
 if __name__ == "__main__":

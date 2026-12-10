@@ -12,7 +12,6 @@ class AutomaticRefreshBoundaryTests(RepoFieldbookTestCase):
     def env(self, project=None):
         environment = super().env(project)
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        environment["CLAUDE_CONFIG_DIR"] = str(self.case_root / "claude-config")
         return environment
 
     def memory(self, project: Path) -> Path:
@@ -33,88 +32,58 @@ class AutomaticRefreshBoundaryTests(RepoFieldbookTestCase):
             "REPO_FIELDBOOK_STATE_ROOT": str(project / ".repo-fieldbook/.state"),
         }
 
-    def refresh(self, project: Path, *, client="codex", overrides=None, project_only=True):
+    def refresh(self, project: Path, *, overrides=None):
         environment = self.bindings(project)
         environment.update(overrides or {})
-        arguments = ["--client", client, "--event", "self-improve", "--note", "Fixture capture"]
-        if project_only:
-            arguments.append("--project-only")
         return self.run_script(
-            "maintain-project-state.sh", *arguments,
+            "maintain-project-state.sh", "--project-only", "--event", "self-improve", "--note", "Fixture capture",
             project=project, extra_env=environment, check=False,
         )
 
-    def memory_file(self, project: Path) -> Path:
-        key = str(project)
-        for character in (":", "/", "\\", "_"):
-            key = key.replace(character, "-")
-        return self.case_root / "claude-config/projects" / key / "memory/MEMORY.md"
-
-    def payload(self, client: str, project: Path, relative=".repo-fieldbook/short-term/knowledge/example/content.md"):
-        if client == "claude":
-            tool_input = {"file_path": str(project / relative)}
-            tool_name = "Write"
-        else:
-            tool_input = {"command": f"*** Begin Patch\n*** Add File: {project / relative}\n+fixture\n*** End Patch"}
-            tool_name = "apply_patch"
+    def payload(self, project: Path, relative=".repo-fieldbook/short-term/knowledge/example/content.md"):
+        command = f"*** Begin Patch\n*** Add File: {project / relative}\n+fixture\n*** End Patch"
         return {
-            "cwd": str(project), "tool_name": tool_name,
-            "tool_input": tool_input, "tool_response": {"success": True},
+            "cwd": str(project), "tool_name": "apply_patch",
+            "tool_input": {"command": command}, "tool_response": {"success": True},
         }
 
-    def test_project_only_refresh_preserves_claude_memory_and_missing_categories(self):
+    def test_project_only_refresh_preserves_instructions_and_missing_categories(self):
         data = self.memory(self.project)
         note = data / "short-term/knowledge/example/content.md"
         note_before = (note.read_bytes(), note.stat().st_mtime_ns)
-        write_text(self.memory_file(self.project), "User-maintained Claude memory.\n")
-        config = self.case_root / "claude-config"
-        config_before = tree_snapshot(config)
+        instructions = self.project / "AGENTS.md"
+        write_text(instructions, "User-maintained project instructions.\n")
+        instructions_before = (instructions.read_bytes(), instructions.stat().st_mtime_ns)
 
-        result = self.refresh(self.project, client="claude")
+        result = self.refresh(self.project)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((data / "state.md").is_file())
         self.assertTrue((data / ".state/repo-fieldbook-user-data-graph.md").is_file())
-        self.assertEqual(tree_snapshot(config), config_before)
+        self.assertEqual((instructions.read_bytes(), instructions.stat().st_mtime_ns), instructions_before)
         self.assertEqual((note.read_bytes(), note.stat().st_mtime_ns), note_before)
         for category in ("knowledge", "decisions", "maxims", "pipelines",
                          "short-term/decisions", "short-term/maxims", "short-term/pipelines"):
             self.assertFalse((data / category).exists(), category)
 
-    def test_legacy_claude_refresh_still_updates_its_routing_memory(self):
-        self.memory(self.project)
-        memory_file = self.memory_file(self.project)
-        write_text(memory_file, "Keep this user-authored content.\n")
-
-        result = self.refresh(self.project, client="claude", project_only=False)
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Keep this user-authored content.", memory_file.read_text())
-        self.assertIn("<!-- repo-fieldbook:auto-memory:start -->", memory_file.read_text())
-
     def test_hook_binds_actual_project_and_ignores_other_project_overrides(self):
-        for client in ("codex", "claude"):
-            with self.subTest(client=client):
-                actual = self.case_root / client / "actual"
-                other = self.case_root / client / "other"
-                actual_data = self.memory(actual)
-                self.memory(other)
-                other_before = tree_snapshot(other)
-                write_text(self.memory_file(actual), "Keep Claude routing unchanged.\n")
-                config_before = tree_snapshot(self.case_root / "claude-config")
+        actual = self.case_root / "actual"
+        other = self.case_root / "other"
+        actual_data = self.memory(actual)
+        self.memory(other)
+        other_before = tree_snapshot(other)
 
-                result = self.hook(
-                    client, "post-tool-use", self.payload(client, actual),
-                    extra_env=self.bindings(other),
-                )
+        result = self.hook(
+            "post-tool-use", self.payload(actual),
+            extra_env=self.bindings(other),
+        )
 
-                self.assertEqual(result.stdout, "", result.stdout)
-                self.assertEqual(tree_snapshot(other), other_before)
-                self.assertTrue((actual_data / "state.md").is_file())
-                self.assertIn(str(actual), (actual_data / "state.md").read_text())
-                self.assertTrue((actual_data / ".state/repo-fieldbook-user-data-graph.md").is_file())
-                self.assertEqual(tree_snapshot(self.case_root / "claude-config"), config_before)
-                self.assertFalse((actual_data / "decisions").exists())
+        self.assertEqual(result.stdout, "", result.stdout)
+        self.assertEqual(tree_snapshot(other), other_before)
+        self.assertTrue((actual_data / "state.md").is_file())
+        self.assertIn(str(actual), (actual_data / "state.md").read_text())
+        self.assertTrue((actual_data / ".state/repo-fieldbook-user-data-graph.md").is_file())
+        self.assertFalse((actual_data / "decisions").exists())
 
     def test_project_only_rejects_wrong_data_or_state_binding_before_writes(self):
         for variable, relative in (("REPO_FIELDBOOK_DATA_ROOT", ".repo-fieldbook"),
@@ -166,19 +135,16 @@ class AutomaticRefreshBoundaryTests(RepoFieldbookTestCase):
                 self.assertEqual(tree_snapshot(self.case_root), before)
 
     def test_hook_rejects_state_link_to_existing_project_knowledge_without_writes(self):
-        for client in ("codex", "claude"):
-            with self.subTest(client=client):
-                actual = self.case_root / client / "actual"
-                data = self.memory(actual)
-                existing_note = data / "knowledge/existing/content.md"
-                write_text(existing_note, "Existing knowledge must not become generated state.\n")
-                (data / "state.md").symlink_to(existing_note)
-                before = tree_snapshot(self.case_root)
+        data = self.memory(self.project)
+        existing_note = data / "knowledge/existing/content.md"
+        write_text(existing_note, "Existing knowledge must not become generated state.\n")
+        (data / "state.md").symlink_to(existing_note)
+        before = tree_snapshot(self.case_root)
 
-                result = self.hook(client, "post-tool-use", self.payload(client, actual))
+        result = self.hook("post-tool-use", self.payload(self.project))
 
-                self.assertIn("refresh failed", result.stdout)
-                self.assertEqual(tree_snapshot(self.case_root), before)
+        self.assertIn("refresh failed", result.stdout)
+        self.assertEqual(tree_snapshot(self.case_root), before)
 
     def test_project_only_does_not_initialize_missing_memory_root(self):
         before = tree_snapshot(self.case_root)
@@ -208,7 +174,7 @@ class AutomaticRefreshBoundaryTests(RepoFieldbookTestCase):
                 environment.update(self.bindings(self.project))
                 result = subprocess.run(
                     ["bash", str(plugin / ".src/scripts/maintain-project-state.sh"),
-                     "--project-only", "--client", "codex", "--event", "self-improve"],
+                     "--project-only", "--event", "self-improve"],
                     cwd=str(self.project), env=environment, capture_output=True, text=True,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -241,16 +207,18 @@ class AutomaticRefreshBoundaryTests(RepoFieldbookTestCase):
         self.assertEqual(tree_snapshot(self.case_root), before)
         self.assertFalse((self.project / ".repo-fieldbook/.state").exists())
 
-    def test_ordinary_code_hook_does_not_refresh_memory_or_other_project(self):
+    def test_non_memory_or_non_patch_tools_leave_project_state_unchanged(self):
         self.memory(self.project)
         other = self.case_root / "other"
         self.memory(other)
-        for client in ("codex", "claude"):
-            with self.subTest(client=client):
+        ordinary_patch = self.payload(self.project, "src/main.py")
+        unrelated_tool = {**self.payload(self.project), "tool_name": "Bash"}
+        for payload in (ordinary_patch, unrelated_tool):
+            with self.subTest(tool_name=payload["tool_name"]):
                 before = tree_snapshot(self.case_root)
 
                 result = self.hook(
-                    client, "post-tool-use", self.payload(client, self.project, "src/main.py"),
+                    "post-tool-use", payload,
                     extra_env=self.bindings(other),
                 )
 

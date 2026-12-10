@@ -1,22 +1,21 @@
 # Maintaining this repository
 
-Use this guide for changes to the RepoFieldbook source checkout. The seven user-facing tool contracts are in [`.src/tools/`](../.src/tools/). Projects own their own knowledge data.
+Use this guide for changes to the RepoFieldbook source checkout. The [workflow contracts](../.src/tools/) describe user operations. Projects own their knowledge data.
 
 ## Repository map
 
 | Area | Responsibility |
 |---|---|
-| `.codex-plugin/`, `hooks/`, `skills/` | Codex packaging, lifecycle registration, and two thin entrypoints |
-| `SKILL.md`, `agents/` | Compatible Claude/general entrypoint and its UI metadata |
-| `.src/core/`, `.src/scripts/` | Shared runtime and existing command launchers |
+| `.codex-plugin/`, `hooks/`, `skills/` | Native packaging, optional lifecycle handlers, and one Codex Skill |
+| `.src/core/`, `.src/scripts/` | Codex runtime and maintenance commands |
 | `.src/tools/`, `.src/references/` | User workflow contracts and supporting specifications |
 | `.src/templates/` | Defaults copied only when project data is missing |
-| `.src/tests/support.py`, `.src/tests/fixtures/` | Shared isolated test support and paired client payloads |
-| `.src/tests/test_*.py` | Contract, migration, upgrade, synchronization, and automatic-refresh tests |
+| `.src/tests/support.py`, `.src/tests/fixtures/` | Isolated test support and Codex Hook payloads |
+| `.src/tests/test_*.py` | Contract, synchronization, and automatic-refresh tests |
 | `.codex/skills/repo-fieldbook-sync-to-main/` | Explicit repository language-branch synchronization only |
 | `docs/`, `CHANGELOG.md` | Repository maintenance, examples, current changes, and archived upstream history |
 
-Keep existing public script paths and client adapters unless an explicit migration requires a change. RepoFieldbook's `run-hook.sh`, `explore-prehook.sh`, and `sync-project-skill-graph.sh` launchers support existing Claude event envelopes. Root and Codex Skill metadata serve separate client entrypoints.
+Keep project-owned data outside the plugin. Codex handles plugin installation and updates through the marketplace.
 
 ## Local verification
 
@@ -46,13 +45,9 @@ Compare the changed Skill with the baseline using the same model, project snapsh
 
 ## Skill validation
 
-When the Codex `skill-creator` skill is available, run its `scripts/quick_validate.py` against the root Skill, `skills/repo-fieldbook`, `skills/repo-fieldbook-recall`, and any repository-maintenance Skill being changed.
+When the Codex `skill-creator` skill is available, run its `scripts/quick_validate.py` against `skills/repo-fieldbook` and any repository-maintenance Skill being changed.
 
-The repository check validates the plugin JSON. After installing a build, verify that Codex discovers both Skills and the three bundled Hook definitions.
-
-## Updating an existing Claude Code recall agent
-
-Initialization leaves existing `.claude/agents/repo-fieldbook-recall.md` files in place. The updated Skill uses the host's file tools for recall. Existing agents from the previous template can use their direct-search fallback. To update a customized agent, merge the [current template's recall guidance](../.src/templates/agents/repo-fieldbook-recall.md) while preserving its existing settings and project-specific instructions.
+The repository check validates the plugin JSON. After installing a build, verify that Codex discovers `repo-fieldbook` and the three bundled Hook definitions.
 
 ## Updating a local Codex installation
 
@@ -63,7 +58,7 @@ Codex loads a marketplace-managed snapshot. To refresh it while preserving proje
 3. Run `codex plugin add repo-fieldbook@<verified-marketplace>` and compare installed files with the final source. If Codex reused a snapshot with the same version, give the plugin manifest a fresh `+codex.<token>` suffix and reinstall. Keep the shared `.src/manifest.json` version at the base version and use only one suffix.
 4. Start a new task to verify discovered Skill paths and version. Review changed Hook definitions through the client.
 
-For a clean source checkout updated from its tracking branch, the `upgrade` command uses `git pull --ff-only`. See the [lifecycle guide](../.src/references/skill-lifecycle.md). To test local source edits in Codex, reinstall from the marketplace.
+To test local source edits in Codex, reinstall from the marketplace. Keep source checkout updates within the requested Git scope.
 
 ## Commit and push
 
