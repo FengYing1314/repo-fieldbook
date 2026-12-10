@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-### Changed in 3.1.0
+## v3.1.0 — Project memory for Codex
+
+### Changed
 
 - Add a Chinese [README](README.md), an [English guide](README_EN.md) and a [personal marketplace example](docs/marketplace.example.json).
 - Route recall, capture and requested maintenance through a shorter Skill. Check prior experience when symptoms recur or evidence overturns an assumption. Search ignored drafts directly and qualify outdated findings.
@@ -10,16 +12,16 @@
 - Treat seven days as a review reminder. Keep exact paths and links to older drafts visible. Report ambiguous references instead of guessing their target.
 - Scan the same originals for metadata, graph and reminders. Generate the graph once per Doctor check. Keep local paths out of generated project summaries and project-controlled version strings out of Hook context.
 
-### Changed in 3.0.0
+### Codex integration introduced in 3.0.0
 
 - Package a single Codex Skill for read-only recall, requested maintenance, and opt-in factual capture. Recall answers cite original project notes and current evidence.
 - Keep the existing `.repo-fieldbook/` data layout, managed `AGENTS.md` block, and three native Codex Hooks. Retire the other client adapters and the separate recall Skill.
 - Use Codex's plugin manager for installation and updates. Remove the migration command, custom upgrade command, and legacy client selectors.
 
-### Changed
+### Recall
 
-- Use the agent's file tools for read-only recall. Share retrieval and verification guidance across clients, and separate recall from maintenance and opt-in capture.
-- Shorten Hook guidance and replace the experimental recall ranker and evaluator with Agent-level verification of evidence, scope, and side effects.
+- Use the agent's file tools for read-only recall. Keep retrieval separate from maintenance and opt-in capture.
+- Shorten Hook guidance and replace the experimental recall ranker and evaluator with checks against original notes and current project evidence.
 
 ## v2.0.0 — Canonical RepoFieldbook layout
 
