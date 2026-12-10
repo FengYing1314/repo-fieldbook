@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add a read-only project memory query with ranked paths and evidence, plus a local comparison against a keyword baseline.
+
 ## v2.0.0 — Canonical RepoFieldbook layout
 
 ### Changed

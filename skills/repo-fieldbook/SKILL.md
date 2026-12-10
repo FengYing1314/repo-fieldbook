@@ -16,6 +16,7 @@ Current requests and authorization control scope. Retrieval never authorizes mai
 
 ## Routing
 
+- For read-only project memory lookup, follow the [shared recall workflow](../../.src/references/recall-workflow.md).
 - `init`: read and follow `../../.src/tools/init.md`.
 - `upgrade`: read and follow `../../.src/tools/upgrade.md`.
 - `migrate`: read and follow `../../.src/tools/migrate.md`.

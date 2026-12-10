@@ -38,11 +38,53 @@ Test fixtures use disposable projects under `$HOME/.cache/repo-fieldbook-tests` 
 
 A passing repository suite proves its exercised contracts, not every future agent behavior or native desktop Hook delivery. For instruction changes, use isolated, fresh tasks with saved inputs and file snapshots; report actual branches exercised and retain failed attempts separately from successful reruns.
 
+## Recall evaluation
+
+Prepare a local JSON file before running either ranker. Use one record per task with an ID, query, and the project-relative paths of the relevant original notes. An empty `relevant` array represents a query whose expected response is empty. Keep cases derived from private project data outside this repository.
+
+```json
+{
+  "cases": [
+    {
+      "id": "review-workflow",
+      "query": "How should I review a code change?",
+      "relevant": [".repo-fieldbook/pipelines/run-when-reviewing-code.md"]
+    }
+  ]
+}
+```
+
+From the RepoFieldbook checkout, run the read-only comparison with the same project notes for both rankers.
+
+```bash
+python3 .src/scripts/evaluate-recall.py --cwd /path/to/project \
+  --project-root /path/to/project \
+  --cases /path/to/local-cases.json --limit 3 --repeats 10
+```
+
+The report shows the project and data directories and compares the recall ranker with an unweighted keyword baseline. For an explicit custom data directory, pass `--data-root` with its path inside `--project-root`. The selected candidate limit is *k*.
+
+| Metric | What it measures |
+| --- | --- |
+| Top 1 | Answerable queries with a labelled note ranked first |
+| Hit@k | Share of answerable queries with any labelled note in the results |
+| MRR@k | Mean reciprocal rank of the first labelled note across answerable queries, counting misses as zero |
+| Complete@k | Count of answerable queries that return every labelled note (`all_relevant_hits`). Divide by the number of answerable queries for the rate |
+| Macro recall@k | Average share of labelled notes retrieved per answerable query |
+| Micro precision@k | Share of all returned candidates that match a label, including results for queries with no relevant note |
+| No-answer accuracy | Share of queries with no relevant note that correctly return an empty list |
+
+Use the per-case results to inspect misses and incidental matches. Median query times measure repeated in-memory ranking on the loaded corpus. Corpus loading and ranked field preparation are reported together, and preparation of the baseline keyword sets has a separate time. End-to-end CLI latency and Agent task performance require separate measurements.
+
 ## Skill validation
 
 When the Codex `skill-creator` skill is available, run its `scripts/quick_validate.py` against the root Skill, `skills/repo-fieldbook`, `skills/repo-fieldbook-recall`, and any repository-maintenance Skill being changed.
 
 The repository check validates the plugin JSON. After installing a build, verify that Codex discovers both Skills and the three bundled Hook definitions.
+
+## Updating an existing Claude Code recall agent
+
+Initialization seeds the current recall agent in Claude Code projects where the file is absent. Existing projects can use the updated RepoFieldbook Skill for recall as soon as the Skill is installed. To enable the CLI shortlist for an existing custom agent, merge step 2 from the [current template](../.src/templates/agents/repo-fieldbook-recall.md) into `.claude/agents/repo-fieldbook-recall.md`. Keep the agent's frontmatter and project-specific instructions. Open a new Claude Code session and verify that the agent runs the CLI for the intended project and reads the original note before citing it.
 
 ## Updating a local Codex installation
 

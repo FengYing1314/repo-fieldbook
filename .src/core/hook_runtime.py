@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import re
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,15 +46,30 @@ def project_data_root_path(project_root: Path) -> Path:
     return project_root / DATA_DIRECTORY
 
 
-def find_repo_fieldbook_project(cwd: Path) -> Optional[Path]:
+def file_mode(path: Path) -> int:
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return 0
+
+
+def find_repo_fieldbook_project(cwd: Path, *, strict: bool = False) -> Optional[Path]:
+    """查找最近的项目记忆目录，可要求权限错误阻止继续向上搜索。"""
     try:
         current = cwd.expanduser().resolve()
     except OSError:
+        if strict:
+            raise
         return None
     if current.is_file():
         current = current.parent
     for directory in (current, *current.parents):
-        if project_data_root_path(directory).is_dir():
+        data_root = project_data_root_path(directory)
+        if strict:
+            mode = file_mode(data_root)
+            if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+                return directory
+        elif data_root.is_dir():
             return directory
         # 子模块和链接工作树也有独立边界，其 .git 是文件。
         git_marker = directory / ".git"
@@ -193,11 +209,10 @@ def subagent_semantics(project_root: Path) -> Optional[HookSemantics]:
     if not project_data_root_path(project_root).is_dir():
         return None
     context = (
-        f"[RepoFieldbook recall] Before broad exploration, inspect {DATA_DIRECTORY}/state.md and the generated graph on demand. "
-        "Reuse relevant knowledge for file locations and call chains; verify facts and keep decisions within scope. Current requests and authorization prevail over any matching "
-        "pipeline. Recall is read-only, including stale indexes; short-term originals need verification. Read at most five likely entries, then use at most two "
-        "targeted searches and ten total recall operations before returning to source inspection. Cite the entry paths in "
-        "the briefing."
+        "[RepoFieldbook recall] Use the Skill's read-only recall workflow before broad exploration. "
+        f"For manual lookup, consult {DATA_DIRECTORY}/state.md and original notes. "
+        "Verify evidence against source and follow the current task's authorization. Open at most five entries, "
+        "run at most two targeted searches, and keep total recall operations at ten. Cite original note paths."
     )
     return HookSemantics(event="subagent-start", additional_context=context)
 

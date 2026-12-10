@@ -10,9 +10,10 @@ description: >-
 
 Route requests within the current task and existing authorization. Retrieval is read-only. Decide whether the completed implementation established a reusable project fact before loading capture instructions; routine mechanical edits with no new fact skip capture and memory scans. Automatic capture otherwise requires explicit project enablement and follows `.src/tools/self-improve.md`.
 
-Resolve the repository root containing `.src/manifest.json` as `REPO_FIELDBOOK_SKILL_ROOT`. Pass `--client auto|codex|claude|both|generic` when the caller or requested integration is known; `auto` must never enable both clients implicitly. Hooks are optional acceleration and must not be required for any core tool.
+Resolve the repository root containing `.src/manifest.json` as `REPO_FIELDBOOK_SKILL_ROOT`. For lifecycle commands that accept `--client`, select the caller or requested integration from `auto|codex|claude|both|generic`. Only an explicit `both` selects both integrations. The recall query is client-neutral. Hooks are optional acceleration and must not be required for any core tool.
 
 ## Routing
+- For read-only project memory lookup, follow the [shared recall workflow](.src/references/recall-workflow.md).
 - Init: Initialize project data when requested; this does not enable automatic capture or start a code review. Tool spec: `.src/tools/init.md`.
 - Upgrade: Refresh RepoFieldbook skill source code in the global git clone. Tool spec: `.src/tools/upgrade.md`.
 - Migrate: Provision missing project data or import project-root runtime state. Tool spec: `.src/tools/migrate.md`.
