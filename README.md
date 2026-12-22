@@ -107,7 +107,7 @@ cd "$HOME/plugins/repo-fieldbook" &&
 
 ### DeepSeek Harness
 
-DSH 按 [profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) 安装原生 Bundle。以下示例使用 `web`，已在 Linux 的 DSH `0.3.0-rc.4` 上验证。使用其他基于 `dsh-base` 的 profile 时，请替换命令中的 `web`。
+DSH 按 [profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) 安装原生 Bundle。以下示例使用 `web`，已在 Linux 的 DSH `0.3.0-rc.4` 上验证。请先确认终端能运行 `dsh` 和 `pnpm`。使用其他基于 `dsh-base` 的 profile 时，请替换命令中的 `web`。
 
 ```bash
 dsh plugin --profile web add "file:$HOME/plugins/repo-fieldbook"

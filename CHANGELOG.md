@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+## v3.2.0 — Native Antigravity and DeepSeek Harness support
+
 ### Added
 
 - Add a native DeepSeek Harness bundle for `dsh-base` profiles. It registers the shared Skill and handles local session, subagent and note-edit events under the host sandbox policy. Use `--dsh` for Doctor and instruction sync.
 - Add a native Antigravity plugin with the same Skill and Markdown notes as Codex. SessionStart handles context for the current conversation and identifiable subagents. PostToolUse refreshes state after supported note edits.
-- Add `--antigravity` to instruction sync, structure scans and Doctor to target the shared root `AGENTS.md`. Each client keeps its own health check result and reports.
+- Add `--antigravity` and `--dsh` to instruction sync, structure scans and Doctor. Both use the shared root `AGENTS.md`. Codex continues to prefer `AGENTS.override.md`.
+
+### Fixed
+
+- Keep health reports separate for each client. Serialize concurrent checks in the same state directory and use the current run's graph even when a Hook refreshes the shared copy.
+- Mark caught scan and graph generation errors as incomplete. Preserve non-ASCII links in the graph output used by Doctor.
+- Recognize equivalent spellings of the default data directory so a successful Doctor check clears the startup reminder.
 
 ## v3.1.0 — Project memory for Codex
 

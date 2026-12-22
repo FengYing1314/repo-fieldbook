@@ -105,7 +105,7 @@ For the desktop App alone, you can also unpack the Antigravity plugin with a too
 
 ### DeepSeek Harness
 
-DSH installs native bundles per [profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md). This example targets `web`, tested on Linux with DSH `0.3.0-rc.4`. Substitute your own `dsh-base` profile name if needed.
+DSH installs native bundles per [profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md). This example targets `web`, tested on Linux with DSH `0.3.0-rc.4`. Make sure both `dsh` and `pnpm` are on your PATH. Substitute your own `dsh-base` profile name if needed.
 
 ```bash
 dsh plugin --profile web add "file:$HOME/plugins/repo-fieldbook"

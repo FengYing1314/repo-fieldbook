@@ -2,10 +2,22 @@ from __future__ import annotations
 
 import json
 
-from support import RepoFieldbookTestCase, tree_snapshot, write_text
+from support import RepoFieldbookTestCase, hook_runtime, tree_snapshot, write_text
 
 
 class CustomDataRootTests(RepoFieldbookTestCase):
+    def test_equivalent_default_roots_keep_host_health_checks_current(self) -> None:
+        self.init()
+        data = self.project / ".repo-fieldbook"
+        for client in ("antigravity", "dsh"):
+            for root in (".repo-fieldbook/", "./.repo-fieldbook"):
+                with self.subTest(client=client, root=root):
+                    self.run_script("run-doctor.sh", "--strict", "--" + client, "--root", root)
+                    summary = json.loads((data / ".state" / f"repo-fieldbook-{client}-doctor-summary.json").read_text())
+                    self.assertEqual(summary["status"], "PASS")
+                    self.assertIsNone(hook_runtime.session_semantics(self.project, summary["skill_version"], client=client))
+                    self.assertEqual(summary["data_root"], str(data))
+
     def test_doctor_requires_distinct_output_and_directory_paths_before_writes(self) -> None:
         before = tree_snapshot(self.project)
         for arguments in (
