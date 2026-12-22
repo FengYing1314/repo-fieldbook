@@ -1,10 +1,11 @@
 # Sync instructions
 
-Only for requested integration. From the owning project, bind the plugin root and run only the command for the requested host. Antigravity manages only the shared root `AGENTS.md`, leaving `GEMINI.md` and `AGENTS.override.md` untouched.
+Only for requested integration. From the owning project, bind the plugin root and run only the command for the requested host. Antigravity and DeepSeek Harness manage only the shared root `AGENTS.md`, leaving other instructions untouched.
 
 | Host | Command |
 | --- | --- |
 | Antigravity | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh" --antigravity` |
+| DeepSeek Harness | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh" --dsh` |
 | Codex | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh"` |
 
 The managed block links existing project workflows named `run-when-committing.md`, `run-when-refactoring.md` and `run-when-reviewing-code.md` in `pipelines/`. Without a supported route the command exits unsuccessfully and leaves instructions untouched.

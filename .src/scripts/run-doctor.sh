@@ -12,7 +12,7 @@ Usage:
   run-doctor.sh [options]
 
 Options:
-  --antigravity             Check the shared AGENTS.md, ignoring Codex overrides
+  --antigravity | --dsh     Check the shared AGENTS.md, ignoring Codex overrides
   --root <path>             Scan root. Default: current user data root
   --state-dir <path>        Runtime state dir. Default: REPO_FIELDBOOK_STATE_ROOT or <root>/.state
   --require-integration     Treat missing AGENTS.md integration as MUST_FIX
@@ -31,8 +31,9 @@ CLIENT=codex
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --antigravity)
-      CLIENT=antigravity
+    --antigravity|--dsh)
+      [[ "$CLIENT" == codex ]] || { echo "Select only one host" >&2; exit 1; }
+      CLIENT="${1#--}"
       shift
       ;;
     --root)
@@ -78,10 +79,10 @@ export REPO_FIELDBOOK_DATA_ROOT="$ROOT"
 STATE_DIR="$(resolve_output_path "$STATE_DIR" "$(state_root)" "$PROJECT_ROOT")"
 export REPO_FIELDBOOK_STATE_ROOT="$STATE_DIR"
 
-# 两个客户端可以同时检查同一份记忆，不能互相覆盖结构扫描和检查结论。
+# 各客户端共享原文，独立保存结构扫描和检查结论。
 PREFIX="$STATE_DIR/repo-fieldbook"
-if [[ "$CLIENT" == antigravity ]]; then
-  PREFIX+="-antigravity"
+if [[ "$CLIENT" != codex ]]; then
+  PREFIX+="-$CLIENT"
 fi
 REPORT="$PREFIX-doctor-report.md"
 SUMMARY_JSON="$PREFIX-doctor-summary.json"

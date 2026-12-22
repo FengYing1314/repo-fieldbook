@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 TARGETS=()
-ANTIGRAVITY=0
+CLIENT=codex
 
 usage() {
   cat <<'USAGE'
@@ -15,7 +15,7 @@ Usage:
   sync-instructions.sh [options]
 
 Options:
-  --antigravity     Sync only the project's root AGENTS.md, ignoring Codex overrides.
+  --antigravity | --dsh   Sync only the project's root AGENTS.md, ignoring Codex overrides.
   --file <path>     Update AGENTS.md or AGENTS.override.md in the project.
                     May be repeated. Defaults to the active root instruction file.
   -h, --help        Show help
@@ -24,8 +24,9 @@ USAGE
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --antigravity)
-      ANTIGRAVITY=1
+    --antigravity|--dsh)
+      [[ "$CLIENT" == codex ]] || { echo "Select only one host" >&2; exit 1; }
+      CLIENT="${1#--}"
       shift
       ;;
     --file)
@@ -64,7 +65,7 @@ fi
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
 
-SYNC_ARGS=("-" "$SCRIPT_DIR" "$DATA_ROOT" "$PROJECT_ROOT" "$ANTIGRAVITY")
+SYNC_ARGS=("-" "$SCRIPT_DIR" "$DATA_ROOT" "$PROJECT_ROOT" "$CLIENT")
 for i in "${!TARGETS[@]}"; do
   target="$(to_posix_path "${TARGETS[$i]}")"
   if [[ "$target" != /* ]]; then
@@ -86,7 +87,7 @@ from repo_fieldbook_core import sync_instruction_targets, InstructionSyncError
 
 try:
     results = sync_instruction_targets(
-        data_root, [Path(raw) for raw in sys.argv[5:]], project_root, antigravity=sys.argv[4] == "1",
+        data_root, [Path(raw) for raw in sys.argv[5:]], project_root, shared_only=sys.argv[4] != "codex",
     )
 except InstructionSyncError as exc:
     sys.exit(str(exc))

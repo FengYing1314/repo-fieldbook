@@ -16,9 +16,9 @@ export REPO_FIELDBOOK_SKILL_ROOT="$HOME/plugins/repo-fieldbook"
 | [Check](../.src/tools/doctor.md) | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/run-doctor.sh" --strict` | Writes scans, a report, the graph and local state. Exits with code 3 if the report status is FAIL. |
 | [Sync workflows](../.src/tools/sync-instructions.md) | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh"` | Updates the managed block in the active root instruction file. |
 
-For Antigravity, append `--antigravity` to the Doctor and Sync commands. For a read-only inspection, read the existing report in `.repo-fieldbook/.state/`. Codex writes `repo-fieldbook-doctor-report.md` and Antigravity writes `repo-fieldbook-antigravity-doctor-report.md`. Both clients share notes, state and the graph, and record health checks separately. Doctor checks structure, metadata, links and instruction routes. Verify claims against current code and tests.
+Append `--antigravity` or `--dsh` to the Doctor and Sync commands for those hosts. For read-only inspection use the [host-specific report](../.src/tools/doctor.md) in `.repo-fieldbook/.state/`. Clients share notes, state and the graph, and record health checks separately. Verify claims against current code and tests.
 
-Sync recognizes `run-when-committing.md`, `run-when-refactoring.md` and `run-when-reviewing-code.md` in `.repo-fieldbook/pipelines/`. A new store has none. With no supported workflow, Sync exits unsuccessfully and leaves instructions alone. Codex prefers a root `AGENTS.override.md`. Antigravity sync manages only the shared root `AGENTS.md`.
+Sync recognizes `run-when-committing.md`, `run-when-refactoring.md` and `run-when-reviewing-code.md` in `.repo-fieldbook/pipelines/`. A new store has none. With no supported workflow, Sync exits unsuccessfully and leaves instructions alone. Codex prefers a root `AGENTS.override.md`. Antigravity and DSH manage only the shared root `AGENTS.md`.
 
 ## Changing the plugin
 
@@ -28,6 +28,7 @@ Sync recognizes `run-when-committing.md`, `run-when-refactoring.md` and `run-whe
 | Recall, capture and maintenance | [Recall](../.src/references/recall-workflow.md), [capture](../.src/tools/self-improve.md) and [operation guide](../.src/references/tool-boundaries.md) |
 | Codex | `.codex-plugin/plugin.json` and `hooks/hooks.json` |
 | Antigravity | [Plugin manifest](../.antigravity-plugin/plugin.json) and [Hook definitions](../hooks.json) |
+| DeepSeek Harness | [Bundle](../package.json), [profile patch](../.dsh-plugin/cordis.patch.yml) and [Cordis plugin](../.dsh-plugin/index.mjs) |
 | Data handling and maintenance | [Python modules](../.src/core/) and [commands](../.src/scripts/) |
 | Regression tests | [Tests and fixtures](../.src/tests/) with shared helpers in `support.py` |
 
@@ -59,6 +60,8 @@ Compare installed files with the intended source. If Codex reused a snapshot of 
 Start a fresh conversation. Verify discovery of the Skill and three Hooks, review changed Hooks in the client and test their effects in a disposable project.
 
 For Antigravity, follow the [export and install instructions](../README_EN.md#antigravity). The full checkout also contains Codex's `hooks/hooks.json`, which the [Antigravity validator](https://antigravity.google/docs/build-plugins/) warns it ignores. Validate the exported plugin with `agy plugin validate --strict`. Expect one Skill and one named Hook group with two events. Check the installed scripts' execution permissions, run Init and Doctor in a disposable project and verify the installed Hook commands from the plugin root. Replaying JSON fixtures cannot confirm live event delivery.
+
+Test [DeepSeek Harness](../README_EN.md#deepseek-harness) in an isolated `DSH_HOME`. Install into a base-backed profile and inspect `dsh --profile <name> --dump-config` for one `repo-fieldbook` row. Check model and user invocation in the Skill registry. In a disposable local workspace, verify startup notices, direct file edits and turn-close refresh. Check failed, read-only, nested and remote calls separately. A profile configuration dump alone cannot verify agent events.
 
 ## Publishing
 

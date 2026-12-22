@@ -2,11 +2,11 @@
 
 # RepoFieldbook
 
-**Project memory for Codex and Antigravity. Pick up the reasoning and verification behind a change in a new session.**
+**Project memory for Codex, Antigravity and DeepSeek Harness. Pick up the reasoning and verification behind a change in a new session.**
 
 [![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
 
-[简体中文](README.md) · [Install](#install) · [Antigravity](#antigravity) · [Usage](#usage) · [Changelog](CHANGELOG.md)
+[简体中文](README.md) · [Install](#install) · [Antigravity](#antigravity) · [DSH](#deepseek-harness) · [Usage](#usage) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -62,7 +62,7 @@ Each project owns its notes. A missing history does not trigger a search in a pa
 
 ## Install
 
-The two clients share one Skill and the same project notes. Install the plugin for whichever client you use. The examples require Git, Bash and Python 3.8 or later. Skip cloning if you already have the source.
+All three clients share one Skill and the same project notes. Install the plugin for whichever client you use. The examples require Git, Bash and Python 3.8 or later. Skip cloning if you already have the source.
 
 ```bash
 git clone --branch main https://github.com/FengYing1314/repo-fieldbook.git "$HOME/plugins/repo-fieldbook"
@@ -95,7 +95,7 @@ Install the [native Antigravity plugin](https://antigravity.google/docs/build-pl
 ```bash
 cd "$HOME/plugins/repo-fieldbook" &&
   stage="$(mktemp -d)" &&
-  git archive HEAD -- . ':!hooks' ':!docs/graph-*.png' | tar -x -C "$stage" &&
+  git archive HEAD -- . ':!hooks' ':!docs/graph-*.png' ':!.dsh-plugin' ':!package.json' | tar -x -C "$stage" &&
   agy plugin validate --strict "$stage" &&
   agy plugin install "$stage" &&
   agy plugin list --json
@@ -103,12 +103,22 @@ cd "$HOME/plugins/repo-fieldbook" &&
 
 For the desktop App alone, you can also unpack the Antigravity plugin with a tool that preserves executable permissions and place it in `~/.gemini/config/plugins/repo-fieldbook/`. Keep `.antigravity-plugin/plugin.json`, `.src/`, `skills/` and the root `hooks.json` together. Check that the plugin is enabled and open a new conversation.
 
+### DeepSeek Harness
+
+DSH installs native bundles per [profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md). This example targets `web`, tested on Linux with DSH `0.3.0-rc.4`. Substitute your own `dsh-base` profile name if needed.
+
+```bash
+dsh plugin --profile web add "file:$HOME/plugins/repo-fieldbook"
+```
+
+Restart that DSH instance. Its Skill registry supports both model selection and explicit invocation. Project or user skills with the same name take precedence over the bundled Skill.
+
 ## Usage
 
 Start a new conversation in the project.
 
 - **Codex** — Type `$` to select RepoFieldbook and enter `$repo-fieldbook:repo-fieldbook init`.
-- **Antigravity** — Enter `/repo-fieldbook init`. You can also ask “How did we catch the missing tests last time? Check the project notes and compare them with the current report.”
+- **Antigravity and DeepSeek Harness** — Enter `/repo-fieldbook init`. You can also ask “How did we catch the missing tests last time? Check the project notes and compare them with the current report.”
 
 Initialization creates empty categories and local state while preserving existing notes and ignore rules. If the project already has a `.repo-fieldbook/` directory, ask a question right away.
 
@@ -122,7 +132,7 @@ Initialization creates empty categories and local state while preserving existin
 
 ### Automatic capture
 
-Off by default. To opt in, add the following to your project's active instructions. Both clients read `AGENTS.md`. Codex prefers `AGENTS.override.md`. Antigravity ignores that override and also reads `GEMINI.md`. Name the client explicitly if only one should capture notes.
+Off by default. To opt in, add the following to your project's active instructions. All three clients support `AGENTS.md`. Only Codex reads `AGENTS.override.md`. Antigravity also reads `GEMINI.md`. Name the client explicitly if only one should capture notes.
 
 ```markdown
 Enable RepoFieldbook automatic capture for this project. After implementing and verifying
@@ -151,7 +161,7 @@ Write the [workflows](.src/references/pipelines.md) you need in `.repo-fieldbook
 - `run-when-refactoring.md` for behavior to preserve and tests to run.
 - `run-when-reviewing-code.md` for review scope and project-specific risks.
 
-Ask the agent to sync project instructions. Antigravity sync and Doctor target the root `AGENTS.md` and leave `GEMINI.md` alone. Codex prefers `AGENTS.override.md`. With no supported workflows, Sync leaves instructions alone. Linking a workflow does not commit code.
+Ask the agent to sync project instructions. Antigravity and DSH sync only manage the root `AGENTS.md`. Codex prefers `AGENTS.override.md`. With no supported workflows, Sync leaves instructions alone. Linking a workflow does not commit code.
 
 </details>
 
@@ -165,7 +175,11 @@ Review and enable Hooks in Codex under **Settings → Hooks** or with `/hooks`. 
 | Subagent reminder | Codex uses `SubagentStart`. Antigravity receives a reminder only when a `SessionStart` event identifies a child conversation. |
 | `PostToolUse` | Refreshes state and the graph after a recognized Codex patch or a successful Antigravity `write_file` or `edit_file` on a note in this project. |
 
+DSH distinguishes primary agents from subagents on `agent/created`. For writable local projects, successful direct `write` and `edit` calls on notes trigger a single refresh at normal turn close. Remote execution, read-only mode, cancelled turns and nested tool calls skip local refresh.
+
 ## Update or uninstall
+
+**DeepSeek Harness** — Update the source and repeat the install command in the same profile. Remove it with `dsh plugin --profile web remove dsh-repo-fieldbook`.
 
 **Antigravity** — Update the source and repeat the export and install commands. To uninstall, run `agy plugin uninstall repo-fieldbook`.
 

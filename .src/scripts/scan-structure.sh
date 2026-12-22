@@ -9,10 +9,10 @@ source "$SCRIPT_DIR/lib.sh"
 usage() {
   cat <<'USAGE'
 Usage:
-  scan-structure.sh [--root <path>] [--output <path>] [--format <json|text>] [--antigravity] [--require-integration] [--fail-on-drift]
+  scan-structure.sh [--root <path>] [--output <path>] [--format <json|text>] [--antigravity|--dsh] [--require-integration] [--fail-on-drift]
 
 Options:
-  --antigravity       Check the shared AGENTS.md, ignoring Codex overrides
+  --antigravity | --dsh     Check the shared AGENTS.md, ignoring Codex overrides
   --root <path>       Scan root. Default: current user data root
   --output <path>     Output file path. Default: stdout
   --format <fmt>      Output format: json | text. Default: json
@@ -31,8 +31,9 @@ CLIENT=codex
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --antigravity)
-      CLIENT=antigravity
+    --antigravity|--dsh)
+      [[ "$CLIENT" == codex ]] || { echo "Select only one host" >&2; exit 1; }
+      CLIENT="${1#--}"
       shift
       ;;
     --root)
@@ -140,7 +141,7 @@ generated_at = sys.argv[7]
 fail_on_drift = sys.argv[8] == "1"
 require_integration = sys.argv[9] == "1"
 client = sys.argv[10]
-option = " --antigravity" if client == "antigravity" else ""
+option = f" --{client}" if client != "codex" else ""
 
 sys.path.insert(0, str(skill_root / ".src" / "core"))
 from hook_runtime import write_text_atomic_if_changed
@@ -248,7 +249,7 @@ for d in optional_dirs:
 
 def scan_instruction_file(expected_routes: list[str]) -> Path | None:
     try:
-        target = core_module.project_instruction_file(project_root, antigravity=client == "antigravity")
+        target = core_module.project_instruction_file(project_root, shared_only=client != "codex")
         readable_target = target.resolve()
         readable_target.relative_to(project_root.resolve())
     except (OSError, ValueError, RuntimeError) as exc:

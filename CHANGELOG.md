@@ -4,6 +4,7 @@
 
 ### Added
 
+- Add a native DeepSeek Harness bundle for `dsh-base` profiles. It registers the shared Skill and handles local session, subagent and note-edit events under the host sandbox policy. Use `--dsh` for Doctor and instruction sync.
 - Add a native Antigravity plugin with the same Skill and Markdown notes as Codex. SessionStart handles context for the current conversation and identifiable subagents. PostToolUse refreshes state after supported note edits.
 - Add `--antigravity` to instruction sync, structure scans and Doctor to target the shared root `AGENTS.md`. Each client keeps its own health check result and reports.
 

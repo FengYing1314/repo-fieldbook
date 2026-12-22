@@ -68,8 +68,8 @@ def find_repo_fieldbook_project(cwd: Path, *, boundary: Optional[Path] = None) -
     return None
 
 
-def antigravity_project(payload: Mapping[str, Any]) -> Optional[Path]:
-    """Hook 从插件目录启动，只在包含会话 cwd 的最内层工作区查找记忆。"""
+def workspace_project(payload: Mapping[str, Any]) -> Optional[Path]:
+    """只在包含会话 cwd 的最内层宿主工作区查找记忆。"""
     raw = payload.get("cwd")
     workspaces = payload.get("workspacePaths")
     if not isinstance(raw, str) or not Path(raw).is_absolute() or not isinstance(workspaces, list):
@@ -98,9 +98,13 @@ def antigravity_note(payload: Mapping[str, Any], project: Path) -> Optional[str]
         return None
     args = call.get("args")
     raw = args.get("Path") if isinstance(args, Mapping) else None
+    return edited_note(raw, payload["cwd"], project)
+
+
+def edited_note(raw: object, cwd: str, project: Path) -> Optional[str]:
     if not isinstance(raw, str) or not raw:
         return None
-    candidate = Path(payload["cwd"]) / raw
+    candidate = Path(cwd) / raw
     try:
         relative = candidate.relative_to(project_data_root_path(project))
         parts = relative.parts[1:] if relative.parts[:1] == ("short-term",) else relative.parts
@@ -260,7 +264,7 @@ def session_semantics(
     skill_version: str,
     *,
     today: Optional[dt.date] = None,
-    antigravity: bool = False,
+    client: str = "codex",
     data_root: Optional[Path] = None,
     state_root: Optional[Path] = None,
 ) -> Optional[HookSemantics]:
@@ -271,8 +275,6 @@ def session_semantics(
     state_root = state_root if state_root is not None else data_root / ".state"
     marker = read_json_object(state_root / SESSION_MARKER)
     initialized = bool(marker.get("initialized"))
-    field = "antigravity_self_check_version" if antigravity else "self_check_version"
-    checked_version = str(marker.get(field) or "")
 
     if not initialized:
         return HookSemantics(
@@ -284,6 +286,16 @@ def session_semantics(
             system_message="RepoFieldbook initialization record is missing.",
         )
 
+    # 旧版 Codex 写回初始化文件时会丢弃未知字段。其他宿主直接查各自的 Doctor 摘要。
+    if client == "codex":
+        checked_version = marker.get("self_check_version")
+    else:
+        report = state_root / f"repo-fieldbook-{client}-doctor-summary.json"
+        summary = read_json_object(report) if not report.is_symlink() and report.is_file() else {}
+        checked_version = summary.get("skill_version") if (
+            summary.get("client") == client and summary.get("status") in ("PASS", "PASS_WITH_WARNINGS")
+            and summary.get("project_root") == str(project_root) and summary.get("data_root") == str(data_root)
+        ) else None
     if not checked_version:
         return HookSemantics(
             event="session-start",

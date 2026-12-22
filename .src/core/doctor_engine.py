@@ -160,7 +160,7 @@ def _build_report(
     lines.append(f"- state.md inline graph: {_yes_no(flags.get('has_state_inline_graph'))}")
     lines.append("")
     lines.append("## 5) Action Plan")
-    option = " --antigravity" if client == "antigravity" else ""
+    option = f" --{client}" if client != "codex" else ""
     if next_step == "init":
         lines.append("1. Run `init` to restore missing project structure.")
         lines.append(f"2. Re-run `doctor{option}` to verify the project.")
@@ -226,8 +226,10 @@ def build_summary(
     frontmatter = _load_json(frontmatter_file)
     schema = _load_json(schema_file)
     graph_stats, unresolved_links = _parse_graph(graph_text)
-    client = "antigravity" if scan.get("client") == "antigravity" else "codex"
-    option = " --antigravity" if client == "antigravity" else ""
+    client = scan["client"]
+    if client not in ("codex", "antigravity", "dsh"):
+        raise ValueError("Unknown scan client")
+    option = f" --{client}" if client != "codex" else ""
     instruction_file = "AGENTS.override.md" if scan.get("instruction_file") == "AGENTS.override.md" else "AGENTS.md"
     require_integration = bool(scan.get("require_integration"))
 
@@ -339,6 +341,7 @@ def build_summary(
         "project_root": project_root,
         "data_root": user_root,
         "client": client,
+        "skill_version": _load_json(Path(__file__).resolve().parents[1] / "manifest.json")["version"],
         "require_integration": require_integration,
         "report_file": str(report_file),
         "scan_file": str(scan_file),
@@ -351,7 +354,7 @@ def run(argv: list[str]) -> int:
     scan, metadata, graph, report, summary_file = map(Path, argv[:5])
     project, root, client, require, skip, strict = argv[5:]
     scripts = Path(__file__).resolve().parents[1] / "scripts"
-    host = ["--antigravity"] if client == "antigravity" else []
+    host = [f"--{client}"] if client != "codex" else []
     integration = ["--require-integration"] if require == "1" else []
 
     # 所有 Doctor 共用图谱路径，锁覆盖从扫描到写回标记的整个过程。
@@ -377,13 +380,15 @@ def run(argv: list[str]) -> int:
             summary = build_summary(scan, metadata, graph, report, project, root, snapshot)
             write_json_atomic_if_changed(summary_file, summary)
         except (OSError, ValueError, subprocess.CalledProcessError, SystemExit) as exc:
-            execute("repo-fieldbook-session-marker.sh", "--event", "doctor-failed", *host)
+            if client == "codex":
+                execute("repo-fieldbook-session-marker.sh", "--event", "doctor-failed")
             write_json_atomic_if_changed(summary_file, {"status": "ERROR", "client": client})
             write_text_atomic_if_changed(report, f"# RepoFieldbook Doctor ({client})\n\nCheck incomplete.\n")
             raise SystemExit(f"Doctor incomplete: {exc}") from exc
 
-        event = "doctor-failed" if summary["status"] == "FAIL" else "doctor"
-        execute("repo-fieldbook-session-marker.sh", "--event", event, *host)
+        if client == "codex":
+            event = "doctor-failed" if summary["status"] == "FAIL" else "doctor"
+            execute("repo-fieldbook-session-marker.sh", "--event", event)
 
     print(json.dumps(summary, ensure_ascii=False))
     print("✅ Doctor completed")

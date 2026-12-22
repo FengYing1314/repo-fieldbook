@@ -187,12 +187,12 @@ def _validate_instruction_target(target: Path, project_root: Path) -> None:
             raise ValueError(f"target is inside a nested project: {parent}")
 
 
-def _resolve_instruction_target(target: Path, project_root: Path, *, antigravity: bool = False) -> Path:
+def _resolve_instruction_target(target: Path, project_root: Path, *, shared_only: bool = False) -> Path:
     _validate_instruction_target(Path(os.path.abspath(target)), project_root)
     resolved = target.resolve(strict=target.is_symlink())
     _validate_instruction_target(resolved, project_root)
-    if antigravity and (target != project_root / "AGENTS.md" or resolved != target):
-        raise ValueError("Antigravity sync requires an unredirected root AGENTS.md")
+    if shared_only and (target != project_root / "AGENTS.md" or resolved != target):
+        raise ValueError("Shared instruction sync requires an unredirected root AGENTS.md")
     return resolved
 
 
@@ -208,11 +208,11 @@ def _instruction_target_snapshot(resolved: Path):
     return resolved, resolved.read_bytes(), fingerprint
 
 
-def project_instruction_file(project_root: Path, *, antigravity: bool = False) -> Path:
-    """两个宿主共用 AGENTS.md，只有 Codex 识别覆盖文件。"""
+def project_instruction_file(project_root: Path, *, shared_only: bool = False) -> Path:
+    """各宿主共用 AGENTS.md，只有 Codex 识别覆盖文件。"""
     project_root = project_root.resolve(strict=True)
-    if antigravity:
-        return _resolve_instruction_target(project_root / "AGENTS.md", project_root, antigravity=True)
+    if shared_only:
+        return _resolve_instruction_target(project_root / "AGENTS.md", project_root, shared_only=True)
     override = project_root / "AGENTS.override.md"
     resolved = _resolve_instruction_target(override, project_root)
     try:
@@ -231,7 +231,7 @@ def project_instruction_file(project_root: Path, *, antigravity: bool = False) -
 
 
 def sync_instruction_targets(
-    data_root: Path, targets: list[Path], project_root: Path | None = None, *, antigravity: bool = False
+    data_root: Path, targets: list[Path], project_root: Path | None = None, *, shared_only: bool = False
 ) -> list[tuple[Path, str]]:
     """Preflight every target, then atomically replace each unchanged snapshot."""
     from hook_runtime import write_text_atomic_if_changed
@@ -239,7 +239,7 @@ def sync_instruction_targets(
     project_root = (project_root if project_root is not None else data_root.parent).resolve(strict=True)
     if not targets:
         try:
-            targets = [project_instruction_file(project_root, antigravity=antigravity)]
+            targets = [project_instruction_file(project_root, shared_only=shared_only)]
         except (OSError, ValueError, RuntimeError) as exc:
             raise InstructionSyncError(f"Preflight failed: {exc}. No instruction files were written.") from exc
     routes = instruction_routes(data_root, project_root)
@@ -250,7 +250,7 @@ def sync_instruction_targets(
     for raw in targets:
         target = Path(raw)
         try:
-            resolved_targets.append((target, _resolve_instruction_target(target, project_root, antigravity=antigravity)))
+            resolved_targets.append((target, _resolve_instruction_target(target, project_root, shared_only=shared_only)))
         except (OSError, ValueError, RuntimeError) as exc:
             raise InstructionSyncError(f"Preflight failed for {target}: {exc}. No instruction files were written.") from exc
 
@@ -286,7 +286,7 @@ def sync_instruction_targets(
     results = []
     for index, (target, snapshot, candidate) in enumerate(prepared):
         try:
-            resolved = _resolve_instruction_target(target, project_root, antigravity=antigravity)
+            resolved = _resolve_instruction_target(target, project_root, shared_only=shared_only)
             if resolved != snapshot[0] or _instruction_target_snapshot(resolved) != snapshot:
                 raise ValueError("target changed after preflight; refusing to overwrite it")
             changed = write_text_atomic_if_changed(resolved, candidate.decode("utf-8"))

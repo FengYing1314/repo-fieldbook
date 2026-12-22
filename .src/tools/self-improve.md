@@ -19,6 +19,8 @@ Choose one owner **before editing**. Use direct file writes and one explicit ref
 
 For one requested edit in the current project's default store, an active PostToolUse Hook can own refresh. Use Codex `apply_patch` or Antigravity `write_file` / `edit_file` with the absolute note path. The agent's working directory must resolve to that project. In Antigravity the project must also be inside the mounted workspace.
 
+In DeepSeek Harness, the native bundle can refresh direct local `write` and `edit` calls at turn close. Use that route only for a writable local workspace containing the project. A remote session must never use a local store or local maintenance command.
+
 Otherwise write via a shell command and refresh explicitly once. If Hook delivery is uncertain after editing, report it. Do not repeat the refresh or race a pending Hook.
 
 Bind `repo_fieldbook_project`, `repo_fieldbook_data` and `repo_fieldbook_source` to the verified absolute project, data and plugin directories. Recheck the destination before writing. For the default project store:

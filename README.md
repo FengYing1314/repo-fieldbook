@@ -2,11 +2,11 @@
 
 # RepoFieldbook
 
-**Codex 和 Antigravity 的项目记忆插件。换个会话，也能查到上次为什么这样改、当时怎么验证的。**
+**适用于 Codex、Antigravity 和 DeepSeek Harness 的项目记忆插件。换个会话，也能查到上次为什么这样改、当时怎么验证的。**
 
 [![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
 
-[English](README_EN.md) · [安装](#安装) · [Antigravity](#antigravity) · [使用](#使用) · [更新日志](CHANGELOG.md)
+[English](README_EN.md) · [安装](#安装) · [Antigravity](#antigravity) · [DSH](#deepseek-harness) · [使用](#使用) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -64,7 +64,7 @@ Agent 应该先查本项目的正式笔记和草稿。找到相关记录时，�
 
 ## 安装
 
-两个客户端共用一份 Skill 和项目笔记。安装自己使用的客户端即可。以下示例使用 Git、Bash 和 Python 3.8 或更高版本。已有源码时跳过克隆。
+三个客户端共用一份 Skill 和项目笔记。安装自己使用的客户端即可。以下示例使用 Git、Bash 和 Python 3.8 或更高版本。已有源码时跳过克隆。
 
 ```bash
 git clone --branch main https://github.com/FengYing1314/repo-fieldbook.git "$HOME/plugins/repo-fieldbook"
@@ -97,7 +97,7 @@ codex plugin list --marketplace personal
 ```bash
 cd "$HOME/plugins/repo-fieldbook" &&
   stage="$(mktemp -d)" &&
-  git archive HEAD -- . ':!hooks' ':!docs/graph-*.png' | tar -x -C "$stage" &&
+  git archive HEAD -- . ':!hooks' ':!docs/graph-*.png' ':!.dsh-plugin' ':!package.json' | tar -x -C "$stage" &&
   agy plugin validate --strict "$stage" &&
   agy plugin install "$stage" &&
   agy plugin list --json
@@ -105,12 +105,22 @@ cd "$HOME/plugins/repo-fieldbook" &&
 
 只用桌面 App 时，也可以用保留脚本执行权限的工具解压 Antigravity 插件包，将插件目录放到 `~/.gemini/config/plugins/repo-fieldbook/`。确认其中包含 `.antigravity-plugin/plugin.json`、`.src/`、`skills/` 和根目录的 `hooks.json`。在插件管理页确认已启用，再新开会话。
 
+### DeepSeek Harness
+
+DSH 按 [profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) 安装原生 Bundle。以下示例使用 `web`，已在 Linux 的 DSH `0.3.0-rc.4` 上验证。使用其他基于 `dsh-base` 的 profile 时，请替换命令中的 `web`。
+
+```bash
+dsh plugin --profile web add "file:$HOME/plugins/repo-fieldbook"
+```
+
+重新启动对应的 DSH 实例。插件使用宿主的 Skill 注册表，支持按需召回和手动调用。项目或用户已有同名 Skill 时，DSH 优先加载已有版本。
+
 ## 使用
 
 在项目目录新开会话，按客户端选择入口。
 
 - **Codex** 输入 `$` 选择 RepoFieldbook，例如 `$repo-fieldbook:repo-fieldbook init`。
-- **Antigravity** 输入 `/repo-fieldbook init`。也可以直接问「上次怎么发现漏测的？先查项目笔记，再核对当前报告」。
+- **Antigravity 和 DeepSeek Harness** 输入 `/repo-fieldbook init`。也可以直接问「上次怎么发现漏测的？先查项目笔记，再核对当前报告」。
 
 初始化只建立空的分类目录和本地状态，保留已有笔记和忽略规则。已有 `.repo-fieldbook/` 的项目可以直接查。日常使用不需要背命令。
 
@@ -124,7 +134,7 @@ cd "$HOME/plugins/repo-fieldbook" &&
 
 ### 自动记录
 
-默认关闭。需要开启时，把下面这段话加入生效的项目指令。两端都能读取 `AGENTS.md`。Codex 优先使用 `AGENTS.override.md`，Antigravity 忽略该覆盖文件，也会读取 `GEMINI.md`。只想在一个客户端启用时，请在指令中明确限定。
+默认关闭。需要开启时，把下面这段话加入生效的项目指令。三个客户端都支持 `AGENTS.md`。只有 Codex 识别 `AGENTS.override.md`。Antigravity 也能读取 `GEMINI.md`。只想在一个客户端启用时，请在指令中明确限定。
 
 ```markdown
 本项目启用 RepoFieldbook 自动记录。完成修改并验证后，先检查是否已有相同记录。
@@ -152,7 +162,7 @@ cd "$HOME/plugins/repo-fieldbook" &&
 - `run-when-refactoring.md` 记录重构时必须保留的行为和验证步骤。
 - `run-when-reviewing-code.md` 记录审查范围和项目特有的风险点。
 
-请 Agent 同步项目指令。Antigravity 的同步和检查只针对根目录的 `AGENTS.md`，不修改 `GEMINI.md`。Codex 优先使用 `AGENTS.override.md`。没有可用流程时不会写入指令文件。接入流程本身不会提交代码。
+请 Agent 同步项目指令。Antigravity 和 DSH 的流程同步只管理根目录的 `AGENTS.md`。Codex 优先使用 `AGENTS.override.md`。没有可用流程时不会写入指令文件。接入流程本身不会提交代码。
 
 </details>
 
@@ -166,7 +176,11 @@ Codex 可在设置的 Hooks 页面或 `/hooks` 中审核。[Antigravity 的 Hook
 | 子 Agent 提醒 | Codex 使用 `SubagentStart`。Antigravity 仅在收到能识别子会话的 `SessionStart` 时提供提醒。 |
 | `PostToolUse` | Codex 识别笔记补丁，Antigravity 识别成功的 `write_file` 和 `edit_file`。匹配当前项目的笔记后刷新本地状态和关系图。 |
 
+DSH 通过 `agent/created` 区分主会话和子 Agent。在可写的本地项目中，插件会在回合正常结束时合并刷新通过 `write` 和 `edit` 直接修改的笔记。远程执行、只读模式、取消的回合和嵌套工具调用不会触发本机刷新。
+
 ## 更新与卸载
+
+**DeepSeek Harness** 更新源码后，在同一 profile 重新执行安装命令。卸载使用 `dsh plugin --profile web remove dsh-repo-fieldbook`。
 
 **Antigravity** 更新源码后重新执行上面的导出和安装命令。卸载使用 `agy plugin uninstall repo-fieldbook`。
 

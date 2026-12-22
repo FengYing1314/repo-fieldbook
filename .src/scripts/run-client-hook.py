@@ -21,7 +21,9 @@ import hook_runtime  # noqa: E402
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run a RepoFieldbook plugin hook.")
-    parser.add_argument("--antigravity", action="store_true")
+    hosts = parser.add_mutually_exclusive_group()
+    hosts.add_argument("--antigravity", action="store_true")
+    hosts.add_argument("--dsh", action="store_true")
     parser.add_argument(
         "--event",
         required=True,
@@ -67,6 +69,7 @@ def maintain_project(project_root: Path, paths: tuple[str, ...], tool_name: str)
     try:
         with subprocess.Popen(
             ["bash", str(maintain), "--project-only", "--event", "sync", "--note", note],
+            cwd=SKILL_ROOT,
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -106,27 +109,27 @@ def output_maintenance_warning() -> None:
     )
 
 
-def session_context(project_root: Path, *, antigravity: bool = False) -> hook_runtime.HookSemantics | None:
+def session_context(project_root: Path, *, client: str = "codex") -> hook_runtime.HookSemantics | None:
     state_root = hook_runtime.project_data_root_path(project_root) / ".state"
     if state_root.is_symlink() or (state_root / hook_runtime.SESSION_MARKER).is_symlink():
         return None
     manifest = hook_runtime.read_json_object(SKILL_ROOT / ".src" / "manifest.json")
     version = str(manifest.get("version") or "unknown")
-    return hook_runtime.session_semantics(project_root, version, state_root=state_root, antigravity=antigravity)
+    return hook_runtime.session_semantics(project_root, version, state_root=state_root, client=client)
 
 
 def antigravity_output(event: str, payload: Mapping[str, Any]) -> dict[str, Any]:
     events = {"session-start": "SessionStart", "post-tool-use": "PostToolUse"}
     if event not in events or payload.get("hookEventName") != events[event]:
         return {}
-    project = hook_runtime.antigravity_project(payload)
+    project = hook_runtime.workspace_project(payload)
     if project is None:
         return {}
 
     if event == "session-start":
         root, current = payload.get("rootConversationId"), payload.get("conversationId")
         child = isinstance(root, str) and root and isinstance(current, str) and current and root != current
-        context = hook_runtime.subagent_semantics(project) if child else session_context(project, antigravity=True)
+        context = hook_runtime.subagent_semantics(project) if child else session_context(project, client="antigravity")
         if context:
             return {"injectSteps": [{"systemMessage": {"systemMessage": context.additional_context}}]}
     else:
@@ -137,9 +140,33 @@ def antigravity_output(event: str, payload: Mapping[str, Any]) -> dict[str, Any]
     return {}
 
 
+def dsh_output(event: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    project = hook_runtime.workspace_project(payload)
+    if project is None:
+        return {}
+    if event == "post-tool-use":
+        edits = payload.get("edits")
+        if not isinstance(edits, list):
+            return {}
+        # 任一原文改变都刷新整个记忆库，不让后续附件或其他项目路径覆盖有效事件。
+        for edit in edits:
+            if not isinstance(edit, Mapping) or edit.get("tool") not in ("write", "edit"):
+                continue
+            note = hook_runtime.edited_note(edit.get("path"), payload["cwd"], project)
+            if note:
+                return {} if maintain_project(project, (note,), edit["tool"]) else {"failed": True}
+        return {}
+    context = (hook_runtime.subagent_semantics(project) if event == "subagent-start"
+               else session_context(project, client="dsh"))
+    return {"context": context.additional_context} if context else {}
+
+
 def main() -> int:
     args = parse_args()
     payload = read_payload()
+    if args.dsh:
+        output_json(dsh_output(args.event, payload))
+        return 0
     if args.antigravity:
         output_json(antigravity_output(args.event, payload))
         return 0

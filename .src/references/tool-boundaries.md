@@ -12,4 +12,4 @@ For writes, verify the owning checkout and unredirected data directory. Explicit
 | [Refine](../tools/refine.md) | Review, consolidate or promote the requested entries |
 | [Sync instructions](../tools/sync-instructions.md) | Update the managed project instruction block |
 
-For installation and updates follow the [Codex](../../README.md#install-in-codex) or [Antigravity](../../README.md#antigravity) instructions.
+For installation and updates follow the [Codex](../../README.md#install-in-codex), [Antigravity](../../README.md#antigravity) or [DeepSeek Harness](../../README.md#deepseek-harness) instructions.
