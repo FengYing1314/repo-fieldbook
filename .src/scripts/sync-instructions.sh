@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sync short RepoFieldbook routing guidance into Codex project instructions.
+# 将流程入口同步到项目指令文件。
 
 set -euo pipefail
 
@@ -7,6 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 TARGETS=()
+ANTIGRAVITY=0
 
 usage() {
   cat <<'USAGE'
@@ -14,6 +15,7 @@ Usage:
   sync-instructions.sh [options]
 
 Options:
+  --antigravity     Sync only the project's root AGENTS.md, ignoring Codex overrides.
   --file <path>     Update AGENTS.md or AGENTS.override.md in the project.
                     May be repeated. Defaults to the active root instruction file.
   -h, --help        Show help
@@ -22,6 +24,10 @@ USAGE
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --antigravity)
+      ANTIGRAVITY=1
+      shift
+      ;;
     --file)
       [[ $# -ge 2 ]] || { echo "Missing value for --file" >&2; exit 1; }
       [[ -n "$2" ]] || { echo "Empty value for --file" >&2; exit 1; }
@@ -58,7 +64,7 @@ fi
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
 
-SYNC_ARGS=("-" "$SCRIPT_DIR" "$DATA_ROOT" "$PROJECT_ROOT")
+SYNC_ARGS=("-" "$SCRIPT_DIR" "$DATA_ROOT" "$PROJECT_ROOT" "$ANTIGRAVITY")
 for i in "${!TARGETS[@]}"; do
   target="$(to_posix_path "${TARGETS[$i]}")"
   if [[ "$target" != /* ]]; then
@@ -79,7 +85,9 @@ from repo_fieldbook_core import sync_instruction_targets, InstructionSyncError
 
 
 try:
-    results = sync_instruction_targets(data_root, [Path(raw) for raw in sys.argv[4:]], project_root)
+    results = sync_instruction_targets(
+        data_root, [Path(raw) for raw in sys.argv[5:]], project_root, antigravity=sys.argv[4] == "1",
+    )
 except InstructionSyncError as exc:
     sys.exit(str(exc))
 

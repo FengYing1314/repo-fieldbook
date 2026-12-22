@@ -6,15 +6,17 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
-USAGE='Usage: repo-fieldbook-session-marker.sh --event <init|doctor>'
+USAGE='Usage: repo-fieldbook-session-marker.sh --event <init|doctor|doctor-failed> [--antigravity]'
 if [[ $# -eq 1 && ( "$1" == -h || "$1" == --help ) ]]; then
   printf '%s\n' "$USAGE"
   exit 0
 fi
-[[ $# -eq 2 && "$1" == --event ]] || { printf '%s\n' "$USAGE" >&2; exit 1; }
+[[ "$#" -eq 2 || ( "$#" -eq 3 && "$3" == --antigravity ) ]] && [[ "$1" == --event ]] || {
+  printf '%s\n' "$USAGE" >&2; exit 1
+}
 EVENT="$2"
 case "$EVENT" in
-  init|doctor) ;;
+  init|doctor|doctor-failed) ;;
   *) echo "Unsupported marker event: $EVENT" >&2; exit 1 ;;
 esac
 
@@ -30,7 +32,7 @@ STATE_ROOT="$(REPO_FIELDBOOK_DATA_ROOT="$DATA_ROOT" state_root)"
 
 NOW_UTC="$(runtime_now_utc)"
 
-"$PYTHON_BIN" -B - "$EVENT" "$PROJECT_ROOT" "$SKILL_ROOT" "$NOW_UTC" "$DATA_ROOT" "$STATE_ROOT" <<'PY'
+"$PYTHON_BIN" -B - "$EVENT" "$PROJECT_ROOT" "$SKILL_ROOT" "$NOW_UTC" "$DATA_ROOT" "$STATE_ROOT" "${3:-}" <<'PY'
 from __future__ import annotations
 
 import contextlib
@@ -38,7 +40,7 @@ import sys
 import time
 from pathlib import Path
 
-event, project, skill, now_utc, data, state_dir = sys.argv[1:]
+event, project, skill, now_utc, data, state_dir, host_flag = sys.argv[1:]
 project_root, skill_root, data_root, state_root = map(Path, (project, skill, data, state_dir))
 
 sys.path.insert(0, str(skill_root / ".src" / "core"))
@@ -96,25 +98,24 @@ with marker_lock(marker_file.parent):
         "schema_version": 1,
         "project_root": str(project_root),
         "skill_root": str(skill_root),
-        "skill_version": str(state.get("skill_version") or skill_version),
+        "skill_version": skill_version,
         "initialized": bool(state.get("initialized")),
         "self_check_version": str(state.get("self_check_version") or ""),
         "self_check_at": str(state.get("self_check_at") or ""),
+        "antigravity_self_check_version": str(state.get("antigravity_self_check_version") or ""),
+        "antigravity_self_check_at": str(state.get("antigravity_self_check_at") or ""),
         "last_event": event,
         "updated_at": now_utc,
     }
 
-    if state["skill_version"] != skill_version:
-        state["self_check_version"] = ""
-        state["self_check_at"] = ""
-
     if event == "init":
         state["initialized"] = True
-    elif event == "doctor" and state["initialized"]:
-        state["self_check_version"] = skill_version
-        state["self_check_at"] = now_utc
+    elif state["initialized"]:
+        # 初始化共享，检查结果只适用于本次检查的客户端和插件版本。
+        prefix = "antigravity_" if host_flag else ""
+        state[prefix + "self_check_version"] = skill_version if event == "doctor" else ""
+        state[prefix + "self_check_at"] = now_utc if event == "doctor" else ""
 
-    state["skill_version"] = skill_version
     ignore_file = marker_file.parent / ".gitignore"
     if not ignore_file.exists() and not ignore_file.is_symlink():
         hook_runtime.write_text_atomic_if_changed(ignore_file, "*\n")

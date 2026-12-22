@@ -12,9 +12,14 @@ source "$SCRIPT_DIR/lib.sh"
 EVENT=""
 NOTE=""
 PROJECT_ONLY=0
+PRINT_GRAPH=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --print-graph)
+      PRINT_GRAPH=1
+      shift
+      ;;
     --project-only)
       PROJECT_ONLY=1
       shift
@@ -38,6 +43,7 @@ Options:
   --event <name>   Lifecycle event to record
   --note <text>    Optional one-line note
   --project-only  Refresh existing project state only and reject redirected outputs
+  --print-graph   Return the generated Markdown instead of progress messages
   -h, --help       Show help
 USAGE
       exit 0
@@ -96,19 +102,17 @@ else
 fi
 STATE_ROOT="$(ensure_state_dir "$STATE_ROOT")"
 
-exec "$PYTHON_BIN" - "$STATE_FILE" "$GRAPH_FILE" "$EVENT" "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$NOTE" "$SKILL_ROOT" "$GRAPH_SCRIPT" <<'PY'
+exec "$PYTHON_BIN" - "$STATE_FILE" "$GRAPH_FILE" "$EVENT" "$PROJECT_ROOT" "$USER_DATA_ROOT" "$STATE_ROOT" "$NOTE" "$SKILL_ROOT" "$GRAPH_SCRIPT" "$PRINT_GRAPH" <<'PY'
 from __future__ import annotations
 
-import errno
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 skill_root = Path(sys.argv[8])
 sys.path.insert(0, str(skill_root / ".src" / "core"))
-from hook_runtime import write_text_atomic_if_changed
+from hook_runtime import acquire_file_lock, write_text_atomic_if_changed
 from note_metadata import SHORT_TERM_TTL_DAYS, count_due_short_term
 
 state_file = Path(sys.argv[1])
@@ -119,28 +123,7 @@ user_data_root = Path(sys.argv[5])
 state_root = Path(sys.argv[6])
 note = sys.argv[7].strip().replace("\n", " ")
 graph_script = Path(sys.argv[9])
-
-
-def acquire_maintenance_lock(fd: int) -> None:
-    # 使用系统文件锁。维护进程即使被强制终止，系统也会释放锁。
-    deadline = time.monotonic() + 30
-    while True:
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
-        except OSError as exc:
-            if exc.errno not in (errno.EACCES, errno.EAGAIN):
-                raise
-            if time.monotonic() >= deadline:
-                raise SystemExit("Timed out waiting for RepoFieldbook maintenance lock")
-            time.sleep(0.05)
+print_graph = sys.argv[10] == "1"
 
 
 def project_relative(path: Path) -> str:
@@ -201,21 +184,25 @@ def update_state() -> None:
 
 with (state_root / ".maintain.lock").open("a+b") as lock:
     lock.seek(0)
-    acquire_maintenance_lock(lock.fileno())
+    acquire_file_lock(lock.fileno())
     # POSIX 子进程继续持锁，直到它完成写入或随父进程一起终止。
     pass_fds = (lock.fileno(),) if os.name == "posix" else ()
 
+    command = ["bash", str(graph_script), "--root", str(user_data_root), "--output", str(graph_file)]
+    if print_graph:
+        command.append("--print-graph")
     result = subprocess.run(
-        ["bash", graph_script.as_posix(), "--root", user_data_root.as_posix(), "--output", graph_file.as_posix()],
-        stdout=subprocess.DEVNULL,
+        command,
+        stdout=None if print_graph else subprocess.DEVNULL,
         pass_fds=pass_fds,
     )
     if result.returncode:
         raise SystemExit(result.returncode)
 
     update_state()
-    print("✅ RepoFieldbook project state updated", flush=True)
-    print(f"  - state: {state_file}", flush=True)
-    print(f"  - graph: {graph_file}", flush=True)
+    if not print_graph:
+        print("✅ RepoFieldbook project state updated", flush=True)
+        print(f"  - state: {state_file}", flush=True)
+        print(f"  - graph: {graph_file}", flush=True)
 
 PY

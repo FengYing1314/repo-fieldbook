@@ -1,0 +1,23 @@
+{
+  "repo-fieldbook": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -I .src/scripts/run-client-hook.py --antigravity --event session-start",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(write_file|edit_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I .src/scripts/run-client-hook.py --antigravity --event post-tool-use",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

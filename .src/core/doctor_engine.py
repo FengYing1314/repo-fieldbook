@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hook_runtime import write_text_atomic_if_changed
+from hook_runtime import acquire_file_lock, write_json_atomic_if_changed, write_text_atomic_if_changed
 from note_metadata import short_term_cutoff, short_term_dates
 
 
@@ -25,8 +28,7 @@ def _requires_link(source: str) -> bool:
     return source.startswith(("decisions/", "pipelines/", "short-term/decisions/", "short-term/pipelines/"))
 
 
-def _parse_graph(path: Path) -> tuple[dict[str, int], list[tuple[str, str]]]:
-    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+def _parse_graph(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
     stats = {
         "notes": 0,
         "links": 0,
@@ -42,8 +44,9 @@ def _parse_graph(path: Path) -> tuple[dict[str, int], list[tuple[str, str]]]:
     }
     for key, pat in patterns.items():
         m = pat.search(text)
-        if m:
-            stats[key] = int(m.group(1))
+        if not m:
+            raise ValueError(f"Missing graph statistic: {key}")
+        stats[key] = int(m.group(1))
 
     unresolved: list[tuple[str, str]] = []
     for m in re.finditer(r"^- `([^`]+)` -> `\[\[([^\]]+)\]\]`\s*$", text, flags=re.MULTILINE):
@@ -93,6 +96,7 @@ def _build_report(
     should_fix: list[Finding],
     info: list[Finding],
     flags: dict[str, Any],
+    client: str,
     instruction_file: str,
     require_integration: bool,
 ) -> str:
@@ -109,7 +113,7 @@ def _build_report(
     lines.append(f"- Check time: {check_time}")
     lines.append(f"- Project root: `{project_root}`")
     lines.append(f"- Data root: `{user_root}`")
-    lines.append(f"- Client integration: `codex` ({'required' if require_integration else 'advisory'})")
+    lines.append(f"- Client integration: `{client}` ({'required' if require_integration else 'advisory'})")
     lines.append("")
     lines.append("## 1) Executive Summary")
     lines.append(f"- Overall status: {status}")
@@ -156,21 +160,22 @@ def _build_report(
     lines.append(f"- state.md inline graph: {_yes_no(flags.get('has_state_inline_graph'))}")
     lines.append("")
     lines.append("## 5) Action Plan")
+    option = " --antigravity" if client == "antigravity" else ""
     if next_step == "init":
         lines.append("1. Run `init` to restore missing project structure.")
-        lines.append("2. Re-run `doctor` to verify the project.")
+        lines.append(f"2. Re-run `doctor{option}` to verify the project.")
     elif next_step == "sync-instructions":
         lines.append("1. Fix duplicate or unpaired markers before synchronizing.")
         lines.append(
-            f"2. Run `sync-instructions` to write the RepoFieldbook short routing block into {instruction_file}."
+            f"2. Run `sync-instructions{option}` to write the RepoFieldbook short routing block into {instruction_file}."
         )
-        lines.append("3. Re-run `doctor` to verify the project.")
+        lines.append(f"3. Re-run `doctor{option}` to verify the project.")
     elif must_fix:
         lines.append("1. Resolve the MUST_FIX findings identified in this report.")
-        lines.append("2. Re-run `doctor` to confirm MUST_FIX count is zero.")
+        lines.append(f"2. Re-run `doctor{option}` to confirm MUST_FIX count is zero.")
     elif should_fix or info:
         lines.append("1. Review SHOULD_FIX and INFO findings within the requested maintenance scope.")
-        lines.append("2. Re-run `doctor` after making changes.")
+        lines.append(f"2. Re-run `doctor{option}` after making changes.")
     else:
         lines.append("1. No structural fixes needed.")
     lines.append("")
@@ -211,26 +216,18 @@ def _build_report(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def run(argv: list[str]) -> int:
-    if len(argv) != 9:
-        raise SystemExit(
-            "usage: doctor_engine.py <scan-json> <frontmatter-json> <graph-md> <report-md> <summary-json> <project-root> <data-root> <check-time> <schema-json>"
-        )
-
-    scan_file = Path(argv[0])
-    frontmatter_file = Path(argv[1])
-    graph_file = Path(argv[2])
-    report_file = Path(argv[3])
-    summary_file = Path(argv[4])
-    project_root = argv[5]
-    user_root = argv[6]
-    check_time = argv[7]
-    schema_file = Path(argv[8])
-
+def build_summary(
+    scan_file: Path, frontmatter_file: Path, graph_file: Path, report_file: Path,
+    project_root: str, user_root: str, graph_text: str,
+) -> dict[str, Any]:
+    check_time = time.strftime("%Y-%m-%d %H:%M:%S")
+    schema_file = Path(__file__).with_name("schema.json")
     scan = _load_json(scan_file)
     frontmatter = _load_json(frontmatter_file)
     schema = _load_json(schema_file)
-    graph_stats, unresolved_links = _parse_graph(graph_file)
+    graph_stats, unresolved_links = _parse_graph(graph_text)
+    client = "antigravity" if scan.get("client") == "antigravity" else "codex"
+    option = " --antigravity" if client == "antigravity" else ""
     instruction_file = "AGENTS.override.md" if scan.get("instruction_file") == "AGENTS.override.md" else "AGENTS.md"
     require_integration = bool(scan.get("require_integration"))
 
@@ -247,7 +244,7 @@ def run(argv: list[str]) -> int:
                 path=str(item.get("path", "")),
                 rule_source=".src/references/directory-layout.md",
                 message=str(item.get("message", "")),
-                recommendation=str(item.get("recommended_action", "Fix per recommendation and re-run doctor")),
+                recommendation=str(item.get("recommended_action", f"Fix per recommendation and re-run doctor{option}")),
             )
         )
 
@@ -264,7 +261,7 @@ def run(argv: list[str]) -> int:
                 path=str(issue.get("path", "")),
                 rule_source=".src/scripts/check-frontmatter.sh",
                 message=str(issue.get("message", "")),
-                recommendation="Fix frontmatter fields and naming rules, then re-run doctor",
+                recommendation=f"Fix frontmatter fields and naming rules, then re-run doctor{option}",
             )
         )
 
@@ -327,12 +324,13 @@ def run(argv: list[str]) -> int:
         should_fix=should_fix,
         info=info,
         flags=flags,
+        client=client,
         instruction_file=instruction_file,
         require_integration=require_integration,
     )
     write_text_atomic_if_changed(report_file, report_text)
 
-    summary = {
+    return {
         "status": status,
         "must_fix": len(must_fix),
         "should_fix": len(should_fix),
@@ -340,16 +338,59 @@ def run(argv: list[str]) -> int:
         "next_step": next_step,
         "project_root": project_root,
         "data_root": user_root,
-        "client": "codex",
+        "client": client,
         "require_integration": require_integration,
         "report_file": str(report_file),
         "scan_file": str(scan_file),
         "frontmatter_file": str(frontmatter_file),
         "graph_file": str(graph_file),
     }
-    write_text_atomic_if_changed(summary_file, json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
+
+
+def run(argv: list[str]) -> int:
+    scan, metadata, graph, report, summary_file = map(Path, argv[:5])
+    project, root, client, require, skip, strict = argv[5:]
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    host = ["--antigravity"] if client == "antigravity" else []
+    integration = ["--require-integration"] if require == "1" else []
+
+    # 所有 Doctor 共用图谱路径，锁覆盖从扫描到写回标记的整个过程。
+    with (summary_file.parent / ".doctor.lock").open("a+b") as lock:
+        lock.seek(0)
+        acquire_file_lock(lock.fileno())
+        inherited = (lock.fileno(),) if os.name == "posix" else ()
+
+        def execute(name: str, *args: str, output=subprocess.DEVNULL):
+            return subprocess.run(
+                ["bash", str(scripts / name), *args], check=True, stdout=output, pass_fds=inherited,
+            )
+
+        try:
+            execute("scan-structure.sh", "--root", root, "--format", "json", "--output", str(scan),
+                    *host, *integration)
+            result = execute("check-frontmatter.sh", "--root", root, "--format", "json", output=subprocess.PIPE)
+            write_text_atomic_if_changed(metadata, result.stdout.decode("utf-8"))
+            # Hook 能随时更新共享图。直接读取本轮生成器的输出，避免再次打开共享文件。
+            generator = (("generate-user-data-graph.sh", "--root", root, "--output", str(graph))
+                         if skip == "1" else ("maintain-project-state.sh", "--event", "doctor"))
+            snapshot = execute(*generator, "--print-graph", output=subprocess.PIPE).stdout.decode("utf-8")
+            summary = build_summary(scan, metadata, graph, report, project, root, snapshot)
+            write_json_atomic_if_changed(summary_file, summary)
+        except (OSError, ValueError, subprocess.CalledProcessError, SystemExit) as exc:
+            execute("repo-fieldbook-session-marker.sh", "--event", "doctor-failed", *host)
+            write_json_atomic_if_changed(summary_file, {"status": "ERROR", "client": client})
+            write_text_atomic_if_changed(report, f"# RepoFieldbook Doctor ({client})\n\nCheck incomplete.\n")
+            raise SystemExit(f"Doctor incomplete: {exc}") from exc
+
+        event = "doctor-failed" if summary["status"] == "FAIL" else "doctor"
+        execute("repo-fieldbook-session-marker.sh", "--event", event, *host)
+
     print(json.dumps(summary, ensure_ascii=False))
-    return 0
+    print("✅ Doctor completed")
+    for key in ("client", "status", "must_fix", "should_fix", "info"):
+        print(f"  - {key}: {summary[key]}")
+    print(f"  - report: {report}\n  - summary: {summary_file}")
+    return 3 if strict == "1" and summary["status"] == "FAIL" else 0
 
 
 if __name__ == "__main__":

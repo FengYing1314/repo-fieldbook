@@ -1,0 +1,15 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "repo-fieldbook",
+  "displayName": "RepoFieldbook",
+  "version": "3.2.0",
+  "description": "Recall project decisions, check recurring failures and save verified findings as Markdown.",
+  "author": "FengYing1314",
+  "repository": "https://github.com/FengYing1314/repo-fieldbook",
+  "license": "MIT",
+  "suggestedPrompts": [
+    "Use RepoFieldbook to check the original reasons for this project's design choices.",
+    "Check project notes for earlier occurrences of this failure and compare them with current evidence.",
+    "Review overdue RepoFieldbook drafts and suggest which to keep, without editing them."
+  ]
+}

@@ -2,7 +2,7 @@
 # RepoFieldbook shared library
 #
 # Conventions:
-# - The skill root is a global checkout or an installed Codex plugin snapshot.
+# - The skill root is a checkout or an installed plugin snapshot.
 # - Tracked system files live under .src/ and skills/repo-fieldbook/.
 # - User data lives at <project>/.repo-fieldbook/ (maxims/decisions/knowledge/pipelines).
 # - Dynamic project state lives at <project>/.repo-fieldbook/state.md.

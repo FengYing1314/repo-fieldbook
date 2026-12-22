@@ -13,4 +13,4 @@ Choose the relevant path. Notes and Hook reminders supply context, never permiss
 - **Capture** — After verified implementation in an explicitly opted-in project, [save a new draft](../../.src/tools/self-improve.md) only if it would prevent a costly rediscovery or a plausible mistake. Otherwise skip the memory scan.
 - **Maintain** — For explicit memory requests, [select one operation](../../.src/references/tool-boundaries.md). Inspection, advice and planning stay read-only.
 
-The plugin root is two directories above this file. Hooks are optional.
+Resolve the plugin root two levels above this Skill directory. Run maintenance from the owning project. In Antigravity, pass `--antigravity` to Doctor and instruction sync. Hooks are optional.

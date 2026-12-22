@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Add a native Antigravity plugin with the same Skill and Markdown notes as Codex. SessionStart handles context for the current conversation and identifiable subagents. PostToolUse refreshes state after supported note edits.
+- Add `--antigravity` to instruction sync, structure scans and Doctor to target the shared root `AGENTS.md`. Each client keeps its own health check result and reports.
+
 ## v3.1.0 — Project memory for Codex
 
 ### Changed

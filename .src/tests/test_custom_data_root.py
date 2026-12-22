@@ -126,6 +126,7 @@ class CustomDataRootTests(RepoFieldbookTestCase):
 
     def test_doctor_rejects_redirected_output_before_writing_any_reports(self) -> None:
         for filename in (
+            ".doctor.lock",
             "repo-fieldbook-doctor-report.md",
             "repo-fieldbook-doctor-summary.json",
             "repo-fieldbook-structure-scan.json",

@@ -9,9 +9,10 @@ source "$SCRIPT_DIR/lib.sh"
 usage() {
   cat <<'USAGE'
 Usage:
-  scan-structure.sh [--root <path>] [--output <path>] [--format <json|text>] [--require-integration] [--fail-on-drift]
+  scan-structure.sh [--root <path>] [--output <path>] [--format <json|text>] [--antigravity] [--require-integration] [--fail-on-drift]
 
 Options:
+  --antigravity       Check the shared AGENTS.md, ignoring Codex overrides
   --root <path>       Scan root. Default: current user data root
   --output <path>     Output file path. Default: stdout
   --format <fmt>      Output format: json | text. Default: json
@@ -26,9 +27,14 @@ OUTPUT="-"
 FORMAT="json"
 FAIL_ON_DRIFT=0
 REQUIRE_INTEGRATION=0
+CLIENT=codex
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --antigravity)
+      CLIENT=antigravity
+      shift
+      ;;
     --root)
       [[ $# -ge 2 ]] || { echo "Missing value for --root" >&2; exit 1; }
       ROOT="$2"
@@ -94,7 +100,7 @@ TIMESTAMP="$(runtime_now_utc)"
 ensure_python_env
 [[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
 
-"$PYTHON_BIN" - "$ROOT" "$PROJECT_ROOT" "$SKILL_ROOT" "$SCHEMA_FILE" "$FORMAT" "$OUTPUT" "$TIMESTAMP" "$FAIL_ON_DRIFT" "$REQUIRE_INTEGRATION" <<'PY'
+"$PYTHON_BIN" - "$ROOT" "$PROJECT_ROOT" "$SKILL_ROOT" "$SCHEMA_FILE" "$FORMAT" "$OUTPUT" "$TIMESTAMP" "$FAIL_ON_DRIFT" "$REQUIRE_INTEGRATION" "$CLIENT" <<'PY'
 from __future__ import annotations
 
 import importlib.util
@@ -133,6 +139,8 @@ output = sys.argv[6]
 generated_at = sys.argv[7]
 fail_on_drift = sys.argv[8] == "1"
 require_integration = sys.argv[9] == "1"
+client = sys.argv[10]
+option = " --antigravity" if client == "antigravity" else ""
 
 sys.path.insert(0, str(skill_root / ".src" / "core"))
 from hook_runtime import write_text_atomic_if_changed
@@ -201,7 +209,7 @@ if not root.exists():
 if not skill_file.is_file():
     add_finding(
         "STR-003", "MUST_FIX", "missing_skill_file", skill_file,
-        "Codex plugin skill is missing.",
+        "RepoFieldbook plugin skill is missing.",
         "Ensure the RepoFieldbook plugin installation contains skills/repo-fieldbook/SKILL.md.",
     )
 elif core_module.load_skill_description(skill_file) is None:
@@ -225,7 +233,7 @@ for d in required_dirs:
         add_finding(
             "STR-002", "MUST_FIX", "missing_directory", p,
             f"Missing required directory: {d}/",
-            "Run init to restore the directory structure, then re-run doctor.",
+            f"Run init to restore the directory structure, then re-run doctor{option}.",
         )
 
 for d in optional_dirs:
@@ -240,14 +248,14 @@ for d in optional_dirs:
 
 def scan_instruction_file(expected_routes: list[str]) -> Path | None:
     try:
-        target = core_module.project_instruction_file(project_root)
+        target = core_module.project_instruction_file(project_root, antigravity=client == "antigravity")
         readable_target = target.resolve()
         readable_target.relative_to(project_root.resolve())
     except (OSError, ValueError, RuntimeError) as exc:
         add_finding(
             "STR-704", integration_severity, "unsafe_instruction_path", project_root,
-            f"Cannot inspect the active Codex instruction file: {exc}",
-            "Verify the Codex instruction path before checking or synchronizing its routing block.",
+            f"Cannot inspect the {client} instruction file: {exc}",
+            "Verify the instruction path before checking or synchronizing its routing block.",
         )
         return None
 
@@ -255,7 +263,7 @@ def scan_instruction_file(expected_routes: list[str]) -> Path | None:
         add_finding(
             "STR-701", integration_severity, "missing_instruction_file", target,
             f"{target.name} is missing the RepoFieldbook short routing block.",
-            f"Run sync-instructions to add the RepoFieldbook How To Use block to {target.name}.",
+            f"Run sync-instructions{option} to add the RepoFieldbook How To Use block to {target.name}.",
         )
         return target
 
@@ -271,7 +279,7 @@ def scan_instruction_file(expected_routes: list[str]) -> Path | None:
         add_finding(
             "STR-702", integration_severity, "instruction_block_malformed", target,
             f"{target.name} is missing a valid RepoFieldbook routing marker block.",
-            "Run sync-instructions to insert a valid block. Fix duplicated or unpaired markers first.",
+            f"Run sync-instructions{option} to insert a valid block. Fix duplicated or unpaired markers first.",
         )
     else:
         expected_block = core_module.instruction_block(
@@ -281,7 +289,7 @@ def scan_instruction_file(expected_routes: list[str]) -> Path | None:
             add_finding(
                 "STR-703", integration_severity, "instruction_content_drift", target,
                 f"The {target.name} routing block differs from current pipeline routes.",
-                "Run sync-instructions to refresh the block from current pipeline routes.",
+                f"Run sync-instructions{option} to refresh the block from current pipeline routes.",
             )
     return target
 
@@ -296,7 +304,7 @@ if state_file.is_file():
         add_finding(
             "STR-601", "SHOULD_FIX", "state_inline_graph", state_file,
             "state.md contains inline mermaid graph. Graph should be a reference to .state/repo-fieldbook-user-data-graph.md.",
-            "Run doctor to regenerate state.md with a graph reference.",
+            f"Run doctor{option} to regenerate state.md with a graph reference.",
         )
 
 must_fix = sum(1 for f in findings if f.severity == "MUST_FIX")
@@ -325,7 +333,7 @@ report = {
     "root": str(root),
     "project_root": str(project_root),
     "skill_root": str(skill_root),
-    "client": "codex",
+    "client": client,
     "instruction_file": instruction_file.name if instruction_file is not None else "",
     "require_integration": require_integration,
     "summary": {

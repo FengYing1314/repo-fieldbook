@@ -14,15 +14,21 @@ Usage:
 Options:
   --root <path>      Scan root. Default: current user data root
   --output <path>    Output markdown file. Default: stdout
+  --print-graph      Also send the generated Markdown to stdout when saving a file
   -h, --help         Show this help
 USAGE
 }
 
 ROOT=""
 OUTPUT="-"
+PRINT_GRAPH=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --print-graph)
+            PRINT_GRAPH=1
+            shift
+            ;;
         --root)
             [[ $# -ge 2 ]] || { echo "Missing value for --root" >&2; exit 1; }
             ROOT="$2"
@@ -64,7 +70,7 @@ if [[ "$OUTPUT" != "-" ]]; then
 fi
 
 ensure_python_env
-exec "$PYTHON_BIN" -B - "$ROOT" "$OUTPUT" "$SCRIPT_DIR/../core" <<'PY'
+exec "$PYTHON_BIN" -B - "$ROOT" "$OUTPUT" "$SCRIPT_DIR/../core" "$PRINT_GRAPH" <<'PY'
 import os
 import posixpath
 import re
@@ -157,12 +163,15 @@ if unresolved:
         lines.append(f"- `{src}` -> `[[{token}]]`")
 
 text = "\n".join(lines) + "\n"
-if output is None:
-    sys.stdout.write(text)
-else:
+if output is not None:
     if output.is_symlink():
         sys.exit(f"Refused redirected graph output: {output}")
     os.umask(0o077)
     write_text_atomic_if_changed(output, text)
+if sys.argv[4] == "1":
+    sys.stdout.buffer.write(text.encode("utf-8"))
+elif output is None:
+    sys.stdout.write(text)
+else:
     print(f"✅ Graph generated: {output}")
 PY

@@ -37,7 +37,7 @@ printf '%s\n' 'Running behavior parity and safety tests'
 "$PYTHON_BIN" -m unittest discover -s .src/tests -p 'test_*.py' -v
 
 printf '%s\n' 'Checking JSON manifests'
-for manifest in .codex-plugin/plugin.json hooks/hooks.json .src/manifest.json .src/core/schema.json; do
+for manifest in .codex-plugin/plugin.json hooks/hooks.json .antigravity-plugin/plugin.json hooks.json .src/manifest.json .src/core/schema.json; do
   "$PYTHON_BIN" -m json.tool "$manifest" >/dev/null
 done
 

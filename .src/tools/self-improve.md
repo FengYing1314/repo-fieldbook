@@ -17,7 +17,9 @@ For an explicit recording or update request, first choose the refresh method bel
 
 Choose one owner **before editing**. Use direct file writes and one explicit refresh for automatic capture, multi-file edits, custom stores and work across projects.
 
-For a single requested note edit, use `apply_patch` and leave refresh to PostToolUse only if the Hook is active and its working directory resolves to the same project's default store. Otherwise use direct writes and explicit refresh. If delivery is uncertain after a patch, report it. Never race an asynchronous Hook with a manual refresh.
+For one requested edit in the current project's default store, an active PostToolUse Hook can own refresh. Use Codex `apply_patch` or Antigravity `write_file` / `edit_file` with the absolute note path. The agent's working directory must resolve to that project. In Antigravity the project must also be inside the mounted workspace.
+
+Otherwise write via a shell command and refresh explicitly once. If Hook delivery is uncertain after editing, report it. Do not repeat the refresh or race a pending Hook.
 
 Bind `repo_fieldbook_project`, `repo_fieldbook_data` and `repo_fieldbook_source` to the verified absolute project, data and plugin directories. Recheck the destination before writing. For the default project store:
 

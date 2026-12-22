@@ -2,21 +2,21 @@
 
 # RepoFieldbook
 
-**Codex 的项目记忆插件。换个会话，也能查到上次为什么这样改、当时怎么验证的。**
+**Codex 和 Antigravity 的项目记忆插件。换个会话，也能查到上次为什么这样改、当时怎么验证的。**
 
 [![Codex Plugin](https://img.shields.io/badge/Codex-Plugin-117b72?style=flat-square)](.codex-plugin/plugin.json) [![Tests](https://img.shields.io/github/actions/workflow/status/FengYing1314/repo-fieldbook/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/FengYing1314/repo-fieldbook/actions/workflows/test.yml) [![MIT](https://img.shields.io/github/license/FengYing1314/repo-fieldbook?style=flat-square&color=5872b9)](LICENSE) [![GitHub Stars](https://img.shields.io/github/stars/FengYing1314/repo-fieldbook?style=flat-square&color=e2ae45)](https://github.com/FengYing1314/repo-fieldbook/stargazers)
 
-[English](README_EN.md) · [安装](#安装) · [使用](#使用) · [更新日志](CHANGELOG.md)
+[English](README_EN.md) · [安装](#安装) · [Antigravity](#antigravity) · [使用](#使用) · [更新日志](CHANGELOG.md)
 
 </div>
 
-`AGENTS.md` 里可以写「提交前跑测试」。但上次测试全绿，新增的用例却一条都没跑。下次再遇到这种情况，接手的 Codex 还需要知道**上次为什么漏测、怎么查出来、哪些检查今天仍然有效**。
+`AGENTS.md` 里可以写「提交前跑测试」。但上次测试全绿，新增的用例却一条都没跑。下次再遇到这种情况，接手的 Agent 还需要知道**上次为什么漏测、怎么查出来、哪些检查今天仍然有效**。
 
 RepoFieldbook 把这些经验保存在项目的 `.repo-fieldbook/` 目录。笔记是普通的 Markdown 文件，可以直接修改、用 Git 共享，也可以只留在本机。插件按任务查找相关原文，不会把以前的聊天自动导入项目。
 
 ## 什么时候用
 
-| 你问 Codex | 它会查什么 |
+| 你问 Agent | 它会查什么 |
 | --- | --- |
 | 「上次测试漏跑是怎么发现的？」 | 找到当时的复现条件和验证步骤，对照本轮的测试清单。 |
 | 「这个导入任务能改成并发吗？」 | 查当初选择串行的原因，核对限制条件现在是否还成立。 |
@@ -27,17 +27,17 @@ RepoFieldbook 把这些经验保存在项目的 `.repo-fieldbook/` 目录。笔�
 
 **第一次，查清问题。** 假设测试脚本只核对测试框架已经发现的用例。新增文件没有参与编译，用例就进不了清单。即使清单中每一项都通过，也不能证明新增用例跑过。
 
-在确认原因后，告诉 Codex 要留下什么。
+在确认原因后，告诉 Agent 要留下什么。
 
 > 把这次漏测记下来。写清楚怎么查新增文件有没有参与编译，怎么用用例全名核对同一轮的发现清单和通过记录。
 
 **下次，接着查证。** 新开一个会话，直接问「这次又是全绿，但我没看到新增用例，先查哪里？」
 
-Codex 应该先查本项目的正式笔记和草稿。找到相关记录时，引用原文路径，核对当时的原因是否仍然成立。找不到时，说明缺少历史依据，直接查当前代码和报告。
+Agent 应该先查本项目的正式笔记和草稿。找到相关记录时，引用原文路径，核对当时的原因是否仍然成立。找不到时，说明缺少历史依据，直接查当前代码和报告。
 
 例如，本轮的编译清单里已经有了新文件。这就排除了上次的原因。接下来要看测试框架有没有发现用例，再看同一轮报告里有没有它的通过记录。缺少报告，就不能断言用例跑过。
 
-**结论变了，保留来由。** 如果测试工具已经更换，可以让 Codex 标出旧办法不再适用的地方，确认后再更新。只读查证不会改写笔记。
+**结论变了，保留来由。** 如果测试工具已经更换，可以让 Agent 标出旧办法不再适用的地方，确认后再更新。只读查证不会改写笔记。
 
 ## 四类项目记忆
 
@@ -52,7 +52,7 @@ Codex 应该先查本项目的正式笔记和草稿。找到相关记录时，�
 
 `short-term/` 按同样的四类存放草稿。**自动记录只会新增知识草稿**，一次排查不会自动变成团队准则。普通草稿满七天后列为待整理，仍然能查到。合并、转为正式笔记或删除，都需要明确提出。
 
-## Codex 怎么找到这些记录
+## 怎么找到这些记录
 
 [Skill 入口](skills/repo-fieldbook/SKILL.md)区分查历史、记录新发现和整理旧笔记。你可以直接要求保存一条记录。只有自动记录需要在项目中预先开启，整理旧笔记始终需要明确请求。
 
@@ -64,11 +64,15 @@ Codex 应该先查本项目的正式笔记和草稿。找到相关记录时，�
 
 ## 安装
 
-需要支持 `codex plugin` 的 Codex CLI、Git、Bash 和 Python 3.8 或更高版本。下面使用 [Codex 个人插件市场](https://developers.openai.com/plugins/build/plugins)。
+两个客户端共用一份 Skill 和项目笔记。安装自己使用的客户端即可。以下示例使用 Git、Bash 和 Python 3.8 或更高版本。已有源码时跳过克隆。
 
 ```bash
 git clone --branch main https://github.com/FengYing1314/repo-fieldbook.git "$HOME/plugins/repo-fieldbook"
 ```
+
+### Codex
+
+使用支持 `codex plugin` 的 Codex CLI 和 [个人插件市场](https://developers.openai.com/plugins/build/plugins)。
 
 **第一次配置个人插件市场**，复制仓库里的[示例配置](docs/marketplace.example.json)。
 
@@ -86,27 +90,41 @@ codex plugin add repo-fieldbook@personal
 codex plugin list --marketplace personal
 ```
 
+### Antigravity
+
+使用 [Antigravity 原生插件](https://antigravity.google/docs/build-plugins/)。在源码目录导出已提交的版本，避免把本地配置和未跟踪文件装进插件。以下命令适用于安装了 [`agy`](https://antigravity.google/docs/getting-started/?tab=cli) 的环境。
+
+```bash
+cd "$HOME/plugins/repo-fieldbook" &&
+  stage="$(mktemp -d)" &&
+  git archive HEAD -- . ':!hooks' ':!docs/graph-*.png' | tar -x -C "$stage" &&
+  agy plugin validate --strict "$stage" &&
+  agy plugin install "$stage" &&
+  agy plugin list --json
+```
+
+只用桌面 App 时，也可以用保留脚本执行权限的工具解压 Antigravity 插件包，将插件目录放到 `~/.gemini/config/plugins/repo-fieldbook/`。确认其中包含 `.antigravity-plugin/plugin.json`、`.src/`、`skills/` 和根目录的 `hooks.json`。在插件管理页确认已启用，再新开会话。
+
 ## 使用
 
-在项目目录里新开一个 Codex 会话。第一次使用时，在对话框输入 `$` 选择 RepoFieldbook，然后输入 `init`。
+在项目目录新开会话，按客户端选择入口。
 
-```text
-$repo-fieldbook:repo-fieldbook init
-```
+- **Codex** 输入 `$` 选择 RepoFieldbook，例如 `$repo-fieldbook:repo-fieldbook init`。
+- **Antigravity** 输入 `/repo-fieldbook init`。也可以直接问「上次怎么发现漏测的？先查项目笔记，再核对当前报告」。
 
 初始化只建立空的分类目录和本地状态，保留已有笔记和忽略规则。已有 `.repo-fieldbook/` 的项目可以直接查。日常使用不需要背命令。
 
-| 操作 | 在 Codex 里这样说 | 会改什么 |
+| 操作 | 在会话里这样说 | 会改什么 |
 | --- | --- | --- |
 | [查历史](.src/references/recall-workflow.md) | 上次为什么要逐个核对用例全名？ | 只读，笔记和本地状态都不变。 |
 | [记一条](.src/tools/self-improve.md) | 把这次验证过的漏测原因和排查方法记下来。 | 默认新建草稿。 |
 | [整理](.src/tools/refine.md) | 找出测试相关的重复草稿，先给我合并建议。 | 先只读，明确要求合并后再改。 |
-| [检查](.src/tools/doctor.md) | `$repo-fieldbook:repo-fieldbook doctor` | 检查结构、格式和链接，写入本地报告并刷新状态和图谱。 |
+| [检查](.src/tools/doctor.md) | 用 RepoFieldbook 做一次项目健康检查。 | 检查结构、格式和链接，写入本地报告并刷新状态和图谱。 |
 | [接入流程](.src/tools/sync-instructions.md) | 把已有的审查流程同步到项目指令。 | 更新生效的项目指令文件中由插件管理的部分。 |
 
 ### 自动记录
 
-默认关闭。需要开启时，在项目生效的 `AGENTS.md` 或 `AGENTS.override.md` 里加入这段话。
+默认关闭。需要开启时，把下面这段话加入生效的项目指令。两端都能读取 `AGENTS.md`。Codex 优先使用 `AGENTS.override.md`，Antigravity 忽略该覆盖文件，也会读取 `GEMINI.md`。只想在一个客户端启用时，请在指令中明确限定。
 
 ```markdown
 本项目启用 RepoFieldbook 自动记录。完成修改并验证后，先检查是否已有相同记录。
@@ -126,7 +144,7 @@ $repo-fieldbook:repo-fieldbook init
 </details>
 
 <details>
-<summary>怎样让 Codex 复用项目的提交、重构和审查流程？</summary>
+<summary>怎样让 Agent 复用项目的提交、重构和审查流程？</summary>
 
 在 `.repo-fieldbook/pipelines/` 里按需编写 [流程笔记](.src/references/pipelines.md)。指令同步识别以下文件。
 
@@ -134,23 +152,25 @@ $repo-fieldbook:repo-fieldbook init
 - `run-when-refactoring.md` 记录重构时必须保留的行为和验证步骤。
 - `run-when-reviewing-code.md` 记录审查范围和项目特有的风险点。
 
-让 Codex 同步项目指令后，对应任务就能找到这些流程。根目录的 `AGENTS.override.md` 优先于 `AGENTS.md`。没有可用流程时不会写入指令文件。接入流程本身不会提交代码。
+请 Agent 同步项目指令。Antigravity 的同步和检查只针对根目录的 `AGENTS.md`，不修改 `GEMINI.md`。Codex 优先使用 `AGENTS.override.md`。没有可用流程时不会写入指令文件。接入流程本身不会提交代码。
 
 </details>
 
 ## 可选 Hook
 
-在 Codex 设置的 Hooks 页面或 `/hooks` 中查看并启用。不启用也能查询和手动记录。
+Codex 可在设置的 Hooks 页面或 `/hooks` 中审核。[Antigravity 的 Hook](hooks.json) 随原生插件加载。关闭 Hook 后仍能查询和手动记录。
 
 | Hook | 作用 |
 | --- | --- |
 | `SessionStart` | 提醒补做健康检查，或提示有草稿待整理 |
-| `SubagentStart` | 提醒子 Agent 在需要时核对项目记录 |
-| `PostToolUse` | 识别到 Codex 对笔记的补丁后，刷新本地状态和关系图 |
+| 子 Agent 提醒 | Codex 使用 `SubagentStart`。Antigravity 仅在收到能识别子会话的 `SessionStart` 时提供提醒。 |
+| `PostToolUse` | Codex 识别笔记补丁，Antigravity 识别成功的 `write_file` 和 `edit_file`。匹配当前项目的笔记后刷新本地状态和关系图。 |
 
 ## 更新与卸载
 
-先用 `codex plugin list --marketplace personal` 确认插件的 `SOURCE`。如果源码不在默认位置，把下面的路径换成实际注册的目录。更新成功后新开会话，若 Codex 提示 Hook 有变化，请重新审核。
+**Antigravity** 更新源码后重新执行上面的导出和安装命令。卸载使用 `agy plugin uninstall repo-fieldbook`。
+
+**Codex** 先用 `codex plugin list --marketplace personal` 确认插件的 `SOURCE`。如果源码不在默认位置，把下面的路径换成实际注册的目录。更新成功后新开会话，若 Codex 提示 Hook 有变化，请重新审核。
 
 ```bash
 git -C "$HOME/plugins/repo-fieldbook" pull --ff-only &&

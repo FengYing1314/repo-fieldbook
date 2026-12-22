@@ -16,9 +16,9 @@ export REPO_FIELDBOOK_SKILL_ROOT="$HOME/plugins/repo-fieldbook"
 | [Check](../.src/tools/doctor.md) | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/run-doctor.sh" --strict` | Writes scans, a report, the graph and local state. Exits with code 3 if the report status is FAIL. |
 | [Sync workflows](../.src/tools/sync-instructions.md) | `bash "$REPO_FIELDBOOK_SKILL_ROOT/.src/scripts/sync-instructions.sh"` | Updates the managed block in the active root instruction file. |
 
-Read the existing `.repo-fieldbook/.state/repo-fieldbook-doctor-report.md` for a read-only inspection. Doctor checks structure, metadata, links and instruction routes. Verify the accuracy of a claim against current code and tests.
+For Antigravity, append `--antigravity` to the Doctor and Sync commands. For a read-only inspection, read the existing report in `.repo-fieldbook/.state/`. Codex writes `repo-fieldbook-doctor-report.md` and Antigravity writes `repo-fieldbook-antigravity-doctor-report.md`. Both clients share notes, state and the graph, and record health checks separately. Doctor checks structure, metadata, links and instruction routes. Verify claims against current code and tests.
 
-Sync recognizes `run-when-committing.md`, `run-when-refactoring.md` and `run-when-reviewing-code.md` in `.repo-fieldbook/pipelines/`. A new store has none. With no supported workflow, Sync exits unsuccessfully and leaves instructions alone. A root `AGENTS.override.md` takes precedence over `AGENTS.md`.
+Sync recognizes `run-when-committing.md`, `run-when-refactoring.md` and `run-when-reviewing-code.md` in `.repo-fieldbook/pipelines/`. A new store has none. With no supported workflow, Sync exits unsuccessfully and leaves instructions alone. Codex prefers a root `AGENTS.override.md`. Antigravity sync manages only the shared root `AGENTS.md`.
 
 ## Changing the plugin
 
@@ -26,7 +26,8 @@ Sync recognizes `run-when-committing.md`, `run-when-refactoring.md` and `run-whe
 | --- | --- |
 | Skill selection | [Skill entry](../skills/repo-fieldbook/SKILL.md) |
 | Recall, capture and maintenance | [Recall](../.src/references/recall-workflow.md), [capture](../.src/tools/self-improve.md) and [operation guide](../.src/references/tool-boundaries.md) |
-| Packaging and optional Hooks | [Plugin manifest](../.codex-plugin/plugin.json) and [Hook definitions](../hooks/hooks.json) |
+| Codex | `.codex-plugin/plugin.json` and `hooks/hooks.json` |
+| Antigravity | [Plugin manifest](../.antigravity-plugin/plugin.json) and [Hook definitions](../hooks.json) |
 | Data handling and maintenance | [Python modules](../.src/core/) and [commands](../.src/scripts/) |
 | Regression tests | [Tests and fixtures](../.src/tests/) with shared helpers in `support.py` |
 
@@ -56,6 +57,8 @@ Codex installs a snapshot. Verify that the configured marketplace points to the 
 Compare installed files with the intended source. If Codex reused a snapshot of the same version, give `.codex-plugin/plugin.json` a fresh `+codex.<token>` suffix and reinstall. Keep `.src/manifest.json` at the base version and use only one suffix.
 
 Start a fresh conversation. Verify discovery of the Skill and three Hooks, review changed Hooks in the client and test their effects in a disposable project.
+
+For Antigravity, follow the [export and install instructions](../README_EN.md#antigravity). The full checkout also contains Codex's `hooks/hooks.json`, which the [Antigravity validator](https://antigravity.google/docs/build-plugins/) warns it ignores. Validate the exported plugin with `agy plugin validate --strict`. Expect one Skill and one named Hook group with two events. Check the installed scripts' execution permissions, run Init and Doctor in a disposable project and verify the installed Hook commands from the plugin root. Replaying JSON fixtures cannot confirm live event delivery.
 
 ## Publishing
 

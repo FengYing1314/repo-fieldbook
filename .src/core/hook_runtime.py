@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import json
 import os
 import re
 import stat
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Tuple
 
-from note_metadata import SHORT_TERM_TTL_DAYS, count_due_short_term
+from note_metadata import CATEGORIES, SHORT_TERM_TTL_DAYS, count_due_short_term
 
 
 DATA_CATEGORIES = {"maxims", "decisions", "knowledge", "pipelines", "short-term"}
@@ -35,7 +37,7 @@ def project_data_root_path(project_root: Path) -> Path:
     return project_root / DATA_DIRECTORY
 
 
-def find_repo_fieldbook_project(cwd: Path) -> Optional[Path]:
+def find_repo_fieldbook_project(cwd: Path, *, boundary: Optional[Path] = None) -> Optional[Path]:
     try:
         current = cwd.expanduser().resolve(strict=True)
         mode = current.stat().st_mode
@@ -52,6 +54,8 @@ def find_repo_fieldbook_project(cwd: Path) -> Optional[Path]:
             else:
                 return directory if stat.S_ISDIR(data_mode) else None
 
+            if directory == boundary:
+                return None
             # 子模块和链接工作树也有独立边界，其 .git 是文件。
             try:
                 (directory / ".git").lstat()
@@ -62,6 +66,53 @@ def find_repo_fieldbook_project(cwd: Path) -> Optional[Path]:
         # 归属无法确认时停止，避免把父项目记忆带进当前会话。
         return None
     return None
+
+
+def antigravity_project(payload: Mapping[str, Any]) -> Optional[Path]:
+    """Hook 从插件目录启动，只在包含会话 cwd 的最内层工作区查找记忆。"""
+    raw = payload.get("cwd")
+    workspaces = payload.get("workspacePaths")
+    if not isinstance(raw, str) or not Path(raw).is_absolute() or not isinstance(workspaces, list):
+        return None
+    try:
+        cwd = Path(raw).resolve(strict=True)
+        if not cwd.is_dir():
+            return None
+        roots = set()
+        for item in workspaces:
+            if not isinstance(item, str) or not Path(item).is_absolute():
+                return None
+            roots.add(Path(item).resolve(strict=True))
+        boundary = next((p for p in (cwd, *cwd.parents) if p in roots), None)
+        return find_repo_fieldbook_project(cwd, boundary=boundary) if boundary else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def antigravity_note(payload: Mapping[str, Any], project: Path) -> Optional[str]:
+    """原生写入事件只处理当前项目中已成功落盘的笔记。"""
+    call = payload.get("toolCall")
+    if payload.get("error", "") != "" or not isinstance(call, Mapping):
+        return None
+    if call.get("name") not in ("write_file", "edit_file"):
+        return None
+    args = call.get("args")
+    raw = args.get("Path") if isinstance(args, Mapping) else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    candidate = Path(payload["cwd"]) / raw
+    try:
+        relative = candidate.relative_to(project_data_root_path(project))
+        parts = relative.parts[1:] if relative.parts[:1] == ("short-term",) else relative.parts
+        if ".." in parts or len(parts) < 2 or parts[0] not in CATEGORIES:
+            return None
+        if parts[0] == "knowledge" and parts[2:3] == ("source",):
+            return None
+        if candidate.suffix != ".md" or candidate.resolve(strict=True) != candidate or not candidate.is_file():
+            return None
+        return relative.as_posix()
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def read_json_object(path: Path) -> dict[str, Any]:
@@ -142,6 +193,28 @@ def validate_lifecycle_paths(
             raise ValueError(f"output is also required as a directory: {path}")
 
 
+def acquire_file_lock(fd: int) -> None:
+    # 使用系统文件锁。维护进程即使被强制终止，系统也会释放锁。
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            if time.monotonic() >= deadline:
+                raise SystemExit("Timed out waiting for RepoFieldbook file lock")
+            time.sleep(0.05)
+
+
 def write_text_atomic_if_changed(path: Path, content: str) -> bool:
     if path.is_symlink():
         path = path.resolve(strict=True)
@@ -187,6 +260,7 @@ def session_semantics(
     skill_version: str,
     *,
     today: Optional[dt.date] = None,
+    antigravity: bool = False,
     data_root: Optional[Path] = None,
     state_root: Optional[Path] = None,
 ) -> Optional[HookSemantics]:
@@ -197,7 +271,8 @@ def session_semantics(
     state_root = state_root if state_root is not None else data_root / ".state"
     marker = read_json_object(state_root / SESSION_MARKER)
     initialized = bool(marker.get("initialized"))
-    checked_version = str(marker.get("self_check_version") or "")
+    field = "antigravity_self_check_version" if antigravity else "self_check_version"
+    checked_version = str(marker.get(field) or "")
 
     if not initialized:
         return HookSemantics(
@@ -207,6 +282,16 @@ def session_semantics(
                 "Continue the current task and consult notes when relevant. Setup and health checks require authorized maintenance."
             ),
             system_message="RepoFieldbook initialization record is missing.",
+        )
+
+    if not checked_version:
+        return HookSemantics(
+            event="session-start",
+            additional_context=(
+                "[RepoFieldbook] Health check is incomplete for this client. Continue the task. "
+                "Run Doctor only within authorized maintenance."
+            ),
+            system_message="RepoFieldbook health check incomplete.",
         )
 
     if checked_version != skill_version:

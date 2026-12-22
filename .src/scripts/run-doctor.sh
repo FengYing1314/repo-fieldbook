@@ -12,6 +12,7 @@ Usage:
   run-doctor.sh [options]
 
 Options:
+  --antigravity             Check the shared AGENTS.md, ignoring Codex overrides
   --root <path>             Scan root. Default: current user data root
   --state-dir <path>        Runtime state dir. Default: REPO_FIELDBOOK_STATE_ROOT or <root>/.state
   --require-integration     Treat missing AGENTS.md integration as MUST_FIX
@@ -26,9 +27,14 @@ STATE_DIR=""
 SKIP_MAINTAIN_STATE=0
 STRICT_MODE=0
 REQUIRE_INTEGRATION=0
+CLIENT=codex
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --antigravity)
+      CLIENT=antigravity
+      shift
+      ;;
     --root)
       [[ $# -ge 2 ]] || { echo "Missing value for --root" >&2; exit 1; }
       ROOT="$2"
@@ -72,15 +78,20 @@ export REPO_FIELDBOOK_DATA_ROOT="$ROOT"
 STATE_DIR="$(resolve_output_path "$STATE_DIR" "$(state_root)" "$PROJECT_ROOT")"
 export REPO_FIELDBOOK_STATE_ROOT="$STATE_DIR"
 
-REPORT="$STATE_DIR/repo-fieldbook-doctor-report.md"
-SUMMARY_JSON="$STATE_DIR/repo-fieldbook-doctor-summary.json"
-SCAN_OUTPUT="$STATE_DIR/repo-fieldbook-structure-scan.json"
-FRONTMATTER_OUTPUT="$STATE_DIR/repo-fieldbook-frontmatter-scan.json"
+# 两个客户端可以同时检查同一份记忆，不能互相覆盖结构扫描和检查结论。
+PREFIX="$STATE_DIR/repo-fieldbook"
+if [[ "$CLIENT" == antigravity ]]; then
+  PREFIX+="-antigravity"
+fi
+REPORT="$PREFIX-doctor-report.md"
+SUMMARY_JSON="$PREFIX-doctor-summary.json"
+SCAN_OUTPUT="$PREFIX-structure-scan.json"
+FRONTMATTER_OUTPUT="$PREFIX-frontmatter-scan.json"
 GRAPH_OUTPUT="$STATE_DIR/repo-fieldbook-user-data-graph.md"
 
 SKILL_ROOT="$(skill_root_from_script "$SCRIPT_DIR")"
 MAINTAIN_SCRIPT="$SCRIPT_DIR/maintain-project-state.sh"
-OUTPUTS=("$REPORT" "$SUMMARY_JSON" "$SCAN_OUTPUT" "$FRONTMATTER_OUTPUT" "$GRAPH_OUTPUT")
+OUTPUTS=("$STATE_DIR/.doctor.lock" "$REPORT" "$SUMMARY_JSON" "$SCAN_OUTPUT" "$FRONTMATTER_OUTPUT" "$GRAPH_OUTPUT")
 if [[ "$SKIP_MAINTAIN_STATE" -eq 0 ]]; then
   [[ -x "$MAINTAIN_SCRIPT" ]] || { echo "Missing executable: $MAINTAIN_SCRIPT" >&2; exit 1; }
   OUTPUTS+=("$ROOT/state.md" "$STATE_DIR/.maintain.lock"
@@ -90,56 +101,8 @@ guard_lifecycle_paths "$SKILL_ROOT" "$ROOT" "$STATE_DIR" "${OUTPUTS[@]}"
 
 ensure_state_dir "$STATE_DIR" >/dev/null
 
-SCAN_SCRIPT="$SCRIPT_DIR/scan-structure.sh"
-FRONTMATTER_SCRIPT="$SCRIPT_DIR/check-frontmatter.sh"
-GRAPH_SCRIPT="$SCRIPT_DIR/generate-user-data-graph.sh"
-SCHEMA_FILE="$SKILL_ROOT/.src/core/schema.json"
-DOCTOR_ENGINE="$SKILL_ROOT/.src/core/doctor_engine.py"
-
-[[ -x "$SCAN_SCRIPT" ]] || { echo "Missing executable: $SCAN_SCRIPT" >&2; exit 1; }
-[[ -x "$FRONTMATTER_SCRIPT" ]] || { echo "Missing executable: $FRONTMATTER_SCRIPT" >&2; exit 1; }
-[[ -x "$GRAPH_SCRIPT" ]] || { echo "Missing executable: $GRAPH_SCRIPT" >&2; exit 1; }
-[[ -f "$DOCTOR_ENGINE" ]] || { echo "Missing core engine: $DOCTOR_ENGINE" >&2; exit 1; }
-
-SCAN_ARGS=(--root "$ROOT" --format json --output "$SCAN_OUTPUT")
-if [[ "$REQUIRE_INTEGRATION" -eq 1 ]]; then
-  SCAN_ARGS+=(--require-integration)
-fi
-bash "$SCAN_SCRIPT" "${SCAN_ARGS[@]}"
-bash "$FRONTMATTER_SCRIPT" --root "$ROOT" --format json > "$FRONTMATTER_OUTPUT"
-if [[ "$SKIP_MAINTAIN_STATE" -eq 1 ]]; then
-  bash "$GRAPH_SCRIPT" --root "$ROOT" --output "$GRAPH_OUTPUT" >/dev/null
-else
-  bash "$MAINTAIN_SCRIPT" --event doctor >/dev/null
-fi
-
 ensure_python_env
-[[ -n "${PYTHON_BIN:-}" ]] || { echo "Python not found" >&2; exit 1; }
-
-CHECK_TIME="$(date '+%Y-%m-%d %H:%M:%S')"
-"$PYTHON_BIN" "$DOCTOR_ENGINE" "$SCAN_OUTPUT" "$FRONTMATTER_OUTPUT" "$GRAPH_OUTPUT" "$REPORT" "$SUMMARY_JSON" "$PROJECT_ROOT" "$ROOT" "$CHECK_TIME" "$SCHEMA_FILE"
-
-SUMMARY_STATUS="$(json_get_value "$SUMMARY_JSON" "status" "UNKNOWN")"
-SUMMARY_MUST_FIX="$(json_get_value "$SUMMARY_JSON" "must_fix" "0")"
-SUMMARY_SHOULD_FIX="$(json_get_value "$SUMMARY_JSON" "should_fix" "0")"
-SUMMARY_INFO="$(json_get_value "$SUMMARY_JSON" "info" "0")"
-SUMMARY_NEXT="$(json_get_value "$SUMMARY_JSON" "next_step" "none")"
-
-if [[ "$SUMMARY_STATUS" != "FAIL" ]]; then
-  bash "$SCRIPT_DIR/repo-fieldbook-session-marker.sh" --event doctor
-fi
-
-echo "✅ Doctor completed"
-echo "  - client: codex"
-echo "  - status: $SUMMARY_STATUS"
-echo "  - must_fix: $SUMMARY_MUST_FIX"
-echo "  - should_fix: $SUMMARY_SHOULD_FIX"
-echo "  - info: $SUMMARY_INFO"
-echo "  - report: $REPORT"
-echo "  - summary: $SUMMARY_JSON"
-
-if [[ "$STRICT_MODE" -eq 1 && "$SUMMARY_STATUS" == "FAIL" ]]; then
-  exit 3
-fi
-
-exit 0
+export PYTHONIOENCODING=utf-8
+exec "$PYTHON_BIN" -B "$SKILL_ROOT/.src/core/doctor_engine.py" \
+  "$SCAN_OUTPUT" "$FRONTMATTER_OUTPUT" "$GRAPH_OUTPUT" "$REPORT" "$SUMMARY_JSON" \
+  "$PROJECT_ROOT" "$ROOT" "$CLIENT" "$REQUIRE_INTEGRATION" "$SKIP_MAINTAIN_STATE" "$STRICT_MODE"

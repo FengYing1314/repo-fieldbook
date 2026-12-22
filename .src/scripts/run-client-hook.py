@@ -20,7 +20,8 @@ import hook_runtime  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run a RepoFieldbook Codex hook.")
+    parser = argparse.ArgumentParser(description="Run a RepoFieldbook plugin hook.")
+    parser.add_argument("--antigravity", action="store_true")
     parser.add_argument(
         "--event",
         required=True,
@@ -105,28 +106,51 @@ def output_maintenance_warning() -> None:
     )
 
 
+def session_context(project_root: Path, *, antigravity: bool = False) -> hook_runtime.HookSemantics | None:
+    state_root = hook_runtime.project_data_root_path(project_root) / ".state"
+    if state_root.is_symlink() or (state_root / hook_runtime.SESSION_MARKER).is_symlink():
+        return None
+    manifest = hook_runtime.read_json_object(SKILL_ROOT / ".src" / "manifest.json")
+    version = str(manifest.get("version") or "unknown")
+    return hook_runtime.session_semantics(project_root, version, state_root=state_root, antigravity=antigravity)
+
+
+def antigravity_output(event: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    events = {"session-start": "SessionStart", "post-tool-use": "PostToolUse"}
+    if event not in events or payload.get("hookEventName") != events[event]:
+        return {}
+    project = hook_runtime.antigravity_project(payload)
+    if project is None:
+        return {}
+
+    if event == "session-start":
+        root, current = payload.get("rootConversationId"), payload.get("conversationId")
+        child = isinstance(root, str) and root and isinstance(current, str) and current and root != current
+        context = hook_runtime.subagent_semantics(project) if child else session_context(project, antigravity=True)
+        if context:
+            return {"injectSteps": [{"systemMessage": {"systemMessage": context.additional_context}}]}
+    else:
+        note = hook_runtime.antigravity_note(payload, project)
+        if note and not maintain_project(project, (note,), payload["toolCall"]["name"]):
+            # PostToolUse 的标准输出不能注入提醒或覆盖原工具结果。
+            print("[RepoFieldbook] Automatic project-state refresh failed.", file=sys.stderr)
+    return {}
+
+
 def main() -> int:
     args = parse_args()
     payload = read_payload()
+    if args.antigravity:
+        output_json(antigravity_output(args.event, payload))
+        return 0
+
     cwd = payload_cwd(payload)
     project_root = hook_runtime.find_repo_fieldbook_project(cwd)
-
     if project_root is None:
         return 0
 
-    if args.event == "session-start":
-        state_root = hook_runtime.project_data_root_path(project_root) / ".state"
-        if state_root.is_symlink() or (state_root / hook_runtime.SESSION_MARKER).is_symlink():
-            return 0
-        manifest = hook_runtime.read_json_object(SKILL_ROOT / ".src" / "manifest.json")
-        version = str(manifest.get("version") or "unknown")
-        semantics = hook_runtime.session_semantics(project_root, version, state_root=state_root)
-        if semantics is not None:
-            output_json(hook_runtime.render_context_output(semantics))
-        return 0
-
-    if args.event == "subagent-start":
-        semantics = hook_runtime.subagent_semantics(project_root)
+    if args.event in ("session-start", "subagent-start"):
+        semantics = session_context(project_root) if args.event == "session-start" else hook_runtime.subagent_semantics(project_root)
         if semantics is not None:
             output_json(hook_runtime.render_context_output(semantics))
         return 0
